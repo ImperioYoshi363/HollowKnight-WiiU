@@ -1,0 +1,8 @@
+Fuente (ensamblador Latte) de los sombreadores compilados que hay en ../source.
+
+display.vsh, display.psh -> ../source/sombreador_nv12.h: NV12 a RGB, para las cinematicas. Son de moonlight-wiiu, de GaryOderNichts
+(GPL-3.0): https://github.com/GaryOderNichts/moonlight-wiiu/tree/master/src/wiiu/shaders  Alli se compilan con latte-assembler, de
+decaf-emu. Aqui solo cambian los cuatro numeros del color en display.psh; en el .h se cambiaron esos cuatro numeros directamente.
+
+../source/sombreador.h (textura por color) es textureShader, de SDL 2.32.10 para Wii U (licencia zlib). Su fuente esta en SDL:
+https://github.com/devkitPro/SDL/tree/wiiu-sdl2-2.32/src/render/wiiu

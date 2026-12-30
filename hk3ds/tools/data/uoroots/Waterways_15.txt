@@ -1,0 +1,11 @@
+Dung Defender_Awake
+Shiny Item Stand
+Dung Defender_Sleep
+Steep Slope
+Darkness Region
+door_dreamReturn
+Dung_Knight_Statue
+_SceneManager
+water_stream_intermittent0000 (1)
+water_stream_intermittent0000 (3)
+water_stream_intermittent0000

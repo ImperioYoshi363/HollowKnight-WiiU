@@ -1,0 +1,69 @@
+Great Shield Zombie (1)
+Great Shield Zombie (3)
+Royal Zombie 1
+Royal Zombie Fat
+Royal Zombie 1 (1)
+Royal Zombie Coward (1)
+Royal Zombie Fat (1)
+Great Shield Zombie
+Great Shield Zombie (2)
+Royal Zombie Coward
+Bathhouse Door
+Ruins pole_wrought_spiral (2)
+ruin_pole_red (3)
+GO UP Message
+left2
+door_Ruin_House_03
+Ruins pole_wrought_spiral
+ruin_pole_red (1)
+Ruins pole_wrought_spiral (4)
+Surface Water Region
+ruin_pole_red
+ruin_pole_red (5)
+Ruins pole_wrought_spiral (1)
+Ruins pole_spike (1)
+Ruins pole_spike
+Ruins pole_spike (2)
+Direction Pole White Palace
+door_Ruin_House_01
+ruin_pole_red (2)
+ruin_pole_red (6)
+ruin_pole_red (7)
+Stag_Pole_Break (1)
+GO UP Message (1)
+ruin_pole_lantern (1)
+Darkness Region
+Stag_Pole_Break
+Ruins pole_wrought_spiral (3)
+ruin_pole_red (8)
+ruin_pole_red (4)
+door_Ruin_House_02
+room_door_01
+ruins_rain
+_SceneManager
+figurehead_drain_01/ruin_water_stream0005
+big_ring (3)/ruin_water_stream0005
+big_ring (4)/ruin_water_stream0005
+big_ring/ruin_water_stream0005
+big_ring (1)/ruin_water_stream0005
+big_ring (5)/ruin_water_stream0005
+ruins_sluice/sluice_waterfall 6
+ruins_sluice/sluice_waterfall 9
+ruins_sluice/sluice_waterfall 3
+ruins_sluice/sluice_waterfall 2
+ruins_sluice/sluice_waterfall 7
+ruins_sluice/sluice_waterfall 4
+ruins_sluice/sluice_waterfall 10
+ruins_sluice/sluice_waterfall 8
+ruins_sluice/sluice_waterfall 5
+big_ring (2)/ruin_water_stream0005
+ruins_sluice (1)/sluice_waterfall 5
+ruins_sluice (1)/sluice_waterfall 8
+ruins_sluice (1)/sluice_waterfall 9
+ruins_sluice (1)/sluice_waterfall 3
+ruins_sluice (1)/sluice_waterfall 6
+ruins_sluice (1)/sluice_waterfall 2
+ruins_sluice (1)/sluice_waterfall 7
+ruins_sluice (1)/sluice_waterfall 4
+ruins_sluice (1)/sluice_waterfall 10
+figurehead_drain_02/ruin_water_stream0005

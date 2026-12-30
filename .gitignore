@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+programa/salida/
+herramientas/venv/
+herramientas/hd720/bc3.dll
+wiiu/build*/
+wiiu/meta/
+*.rpx
+*.elf
+*.wuhb
+*.exe
+# nothing of the game, ever
+hkdata/
+datos/
+romfs/
+*.pak
+*.spr
+*.lyr
+*.unity

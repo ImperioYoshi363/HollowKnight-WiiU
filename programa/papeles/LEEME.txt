@@ -1,0 +1,37 @@
+HOLLOW KNIGHT PARA WII U 1.0
+============================
+
+Convierte tu copia de Hollow Knight de PC (Steam o GOG) en un juego para tu Wii U, a 720p. No trae nada del juego: todo sale
+de tu copia y se queda en tu PC.
+
+Qué necesitas
+- Hollow Knight instalado en el PC, versión de Windows.
+- Windows 10 u 11 de 64 bits. Mejor con 16 GB de memoria o más.
+- Unos 25 GB libres en el disco mientras se crea; mejor en un SSD.
+- Conexión a internet la primera vez (descarga unos 250 MB).
+- Una Wii U con Aroma y unos 6 GB libres en su tarjeta SD.
+No hay que instalar nada más: Python ya viene dentro, y AssetRipper y FFmpeg los descarga el programa.
+
+Cómo se usa
+1. Descomprime el .zip completo en una carpeta. El programa y la carpeta "motor" tienen que quedar juntos.
+2. Abre "Hollow Knight para Wii U.exe" y elige el idioma. No está firmado, así que Windows puede avisar de que no lo conoce:
+   "Más información" y "Ejecutar de todas formas".
+3. Revisa que encontró tu juego y pulsa Crear. Tarda unas 2 horas en un PC de 6 núcleos con 16 GB de memoria,
+   y entre 4 y 6 (calculado) en uno de 4 núcleos con 8 GB. La ventana muestra lo que falta.
+   Puedes detenerlo, cerrar la ventana o apagar el PC: la próxima vez sigue donde iba.
+4. Al terminar, pon en el PC la tarjeta SD de tu Wii U, elígela y pulsa Copiar a la SD. Cada archivo se vuelve a leer para
+   comprobar que quedó bien. Si ya tenías el juego, tus partidas y ajustes no se tocan.
+5. Expulsa la tarjeta desde Windows, ponla en la Wii U y abre Hollow Knight desde el menú de la consola.
+
+Después
+- "Borrar lo temporal" libera el espacio de la conversión y conserva el juego terminado.
+- También puedes copiarlo a mano: en la carpeta de trabajo, "Hollow Knight Wii U" tiene la carpeta wiiu lista para la raíz de la SD.
+
+Si algo falla
+- Vuelve a pulsar Continuar: a veces basta. Si falta memoria, cierra otros programas y elige la velocidad Tranquila.
+- "registro.txt", en la carpeta de trabajo, tiene los detalles.
+- Si AssetRipper no puede extraer el juego, usa en Steam "Verificar integridad de los archivos". Las copias con mods pueden fallar.
+
+Proyecto de aficionados, sin relación con Team Cherry ni Nintendo. Hollow Knight es de Team Cherry: compra el juego.
+Software libre, GPL-3.0 o posterior. Está hecho sobre HK3DS, de silviognotti (github.com/silviognotti/HK3DS), que hizo posible todo
+esto. Lo demás que usa está en THIRD_PARTY_NOTICES.md.
