@@ -1,6 +1,6 @@
 """salida/Hollow Knight para Wii U -> salida/Hollow-Knight-para-Wii-U-<version>.zip  (sin __pycache__; se comprueba que no queden huecos en los textos)"""
 import os, sys, zipfile, re
-A = os.path.dirname(os.path.abspath(__file__)); N = 'Hollow Knight para Wii U'; D = f'{A}/salida/{N}'; V = '1.0'; Z = f'{A}/salida/Hollow-Knight-para-Wii-U-{V}.zip'
+A = os.path.dirname(os.path.abspath(__file__)); N = 'Hollow Knight para Wii U'; D = f'{A}/salida/{N}'; V = '1.2'; Z = f'{A}/salida/Hollow-Knight-para-Wii-U-{V}.zip'
 for f in ('LEEME.txt', 'README.txt'):
     h = re.findall('@@[A-Z_]+@@', open(f'{D}/{f}', encoding='utf-8').read())
     if h: print('OJO: faltan datos en', f, h)

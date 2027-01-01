@@ -22,7 +22,6 @@
 #include <math.h>
 
 void game_freeze(float t);
-void game_shake(float t);
 void uo_anim_set_callbacks(UObj *o, Fsm *f, const char *complete, const char *trigger, bool setComplete, bool setTrigger);
 
 #define ACTS(X) \
@@ -232,13 +231,8 @@ static int param_int(Fsm *f, JVal *p) {
     return t == 1 ? (int)jnum(jget(p, "f"), 0) : jint(jget(p, "i"), 0);
 }
 
-static void cam_shake_event(const char *e) {
-    if (!e) return;
-    if (strstr(e, "Small") || strstr(e, "small")) game_shake(0.12f);
-    else if (strstr(e, "Big") || strstr(e, "big")) game_shake(0.45f);
-    else if (strstr(e, "Average") || strstr(e, "EnemyKill")) game_shake(0.25f);
-    else game_shake(0.2f);
-}
+bool game_cam_event(const char *e);      // the camera's "CameraShake" FSM; false: not one of its events
+void game_cam_rumble(const char *name, bool on);
 
 static void send_to_go(Fsm *f, UObj *go, const char *fsmName, const char *e, float delay, bool children) {
     if (!alive(go)) return;
@@ -258,6 +252,7 @@ static void send_target(Fsm *f, JVal *et, const char *e, float delay) {
     uo_set_event_sender(f->owner);
     int tg = et && et->t == J_OBJ ? jint(jget(et, "target"), 0) : 0;
     if (tg == 4) {
+        if (delay <= 0) game_cam_event(e);
         bool excl = jbool(jget(et, "exclude"), false);
         int n = uo_count();
         for (int i = 0; i < n; i++) {
@@ -275,7 +270,7 @@ static void send_target(Fsm *f, JVal *et, const char *e, float delay) {
         UObj *go = (!gv || gv->t == J_NULL) ? f->owner : jv_go(f, gv);
         const char *fn = tg == 2 ? jv_str(f, jget(et, "fsmName"), NULL) : NULL;
         if (!go) {
-            if (fn && !strcmp(fn, "CameraShake")) cam_shake_event(e);
+            game_cam_event(e);
             return;
         }
         send_to_go(f, go, fn, e, delay, jbool(jget(et, "children"), false));
@@ -901,6 +896,7 @@ static void call_method(Fsm *f, UObj *target, const char *b, const char *m, MArg
         else if (!strcmp(m, "IsGameplayScene")) setb(res, true);
         else if (!strcmp(m, "ChangeToScene")) { if (a0.s && a0.s[0]) game_begin_transition(a0.s, a1.s); }
         else if (!strcmp(m, "SaveGame")) game_save_now();
+        else if (!strcmp(m, "ResetSemiPersistentItems")) { extern void comps_reset_semi_persistent(void); comps_reset_semi_persistent(); }   // benches with their own script
         else if (!strcmp(m, "UnequipCharm")) { char k[40]; snprintf(k, sizeof k, "equippedCharm_%d", a0.i); pd_set_bool(k, false); game_charm_update(); }
         else if (!strcmp(m, "UpdateGameMap")) setb(res, map_update());
         // "Map Scene Region" triggers: a big scene is several drawings on the map (Crossroads_18 and Crossroads_18_b), and
@@ -1482,8 +1478,7 @@ void act_enter(Fsm *f, FsmAct *a) {
         MArg a0 = marg_fc(f, fc), none = { 0 };
         if (video_call(f, fn)) { }
         else if (!strcmp(fn, "FreezeMoment")) game_freeze(0.05f);
-        else if (!strcmp(fn, "flashInfected") || !strcmp(fn, "flashInfectedLong") || !strcmp(fn, "flashWhiteLong") || !strcmp(fn, "flashFocusHeal") ||
-                 !strcmp(fn, "flashHealBlue") || !strcmp(fn, "flashSporeQuick") || !strcmp(fn, "flashDungQuick") || !strcmp(fn, "FlashingSuperDash")) { if (o) o->flash = 0.12f; }
+        else if (uo_flash(o, fn)) { }
         else if (o && o == uo_hero()) call_method(f, o, "HeroController", fn, a0, none, NULL);
         else if (o && o == uo_global("GameManager")) call_method(f, o, "GameManager", fn, a0, none, NULL);
         FIN(); break; }
@@ -1701,7 +1696,8 @@ void act_enter(Fsm *f, FsmAct *a) {
         if (o && o->tmp.has && o->tmp.text) { const Font *ft = o->tmp.font ? &A.fontMenu : &A.fontText; w = font_width(ft, o->tmp.text) * o->tmp.size / 7.2f / 14.2f; }
         setf(VAR("width"), w); setf(VAR("height"), 0.6f); FIN(); break; }
     case A_CreateUIMsgGetItem: {          // the big "item get" message (UI Msg Get Item prefab)
-        UObj *m = msg_create_getitem(VAR("sprite"));
+        JVal *sp = praw(a, "sprite"), *sg = sp && sp->t == J_OBJ ? jget(sp, "sprite") : NULL;      // (the spells and most abilities name the picture itself, not a variable)
+        UObj *m = msg_create_getitem(VAR("sprite"), sg && sg->t == J_STR ? sg->s : NULL);
         setgo(VAR("storeObject"), m); FIN(); break; }
     case A_GetPosition2D: { o = GO("gameObject"); if (o) { setf(VAR("x"), uo_wx(o)); setf(VAR("y"), uo_wy(o)); FVar *v = VAR("vector"); setv(v, uo_wx(o), uo_wy(o), 0); } if (!PB("everyFrame", false)) FIN(); break; }
     case A_Tk2dPlayAnimationDelay: FIN(); break;
@@ -2032,6 +2028,7 @@ void act_update(Fsm *f, FsmAct *a, float dt) {
     case A_CheckCanSeeHero: setb(VAR("storeResult"), a->o0 && los_can_see(a->o0)); break;
     case A_GetCanSeeHero: { UObj *l = GO("lineOfSightDetector"); setb(VAR("storeResult"), l && los_can_see(l)); break; }
     case A_SetFsmBool: case A_SetFsmInt: case A_SetFsmFloat: case A_SetFsmString: case A_SetFsmGameObject: {
+        if (a->type == A_SetFsmBool && !strcmp(PS("fsmName", ""), "CameraShake")) { game_cam_rumble(PS("variableName", ""), PB("setValue", false)); break; }
         {   // "health_manager(_enemy)" was an FSM in older builds; the HealthManager component took its variables over
             const char *fn = PS("fsmName", ""); UObj *go = GO("gameObject");
             if (go && fn && !strncmp(fn, "health_manager", 14) && uo_comp(go, C_HEALTH) && !fsm_find_on(go, fn)) {

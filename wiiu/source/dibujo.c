@@ -313,6 +313,14 @@ void C2D_SceneBegin(C3D_RenderTarget *t) {
     C2D_DrawRectSolid(0, 0, 0, w, h, fondo[t->screen] | 0xFF000000);
 }
 
+// lo que se dibuje desde aqui sale movido a (x, y) y a escala s en la misma pantalla; con s = 0 vuelve a lo normal
+void hkw_vista(float x, float y, float s) {
+    if (saltar) return;
+    vaciar(); float p[16]; memcpy(p, proyeccion, sizeof p);
+    if (s > 0) { p[12] += p[0] * x; p[13] += p[5] * y; p[0] *= s; p[5] *= s; }
+    GX2SetVertexUniformReg(uProy, 16, p);
+}
+
 // ---------------------------------------------------------------- figuras
 static Vert *pedir(const GX2Texture *t, bool lineal, u32 n) {
     if (loteN && (t != loteTex || lineal != loteLineal)) vaciar();

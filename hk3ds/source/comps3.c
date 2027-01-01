@@ -4,6 +4,7 @@
 #include "comps.h"
 #include "comps2.h"
 #include "uo.h"
+#include "herofx.h"
 #include "fsm.h"
 #include "pd.h"
 #include "hero.h"
@@ -16,7 +17,7 @@
 
 UObj *comps_tree_obj(UObj *o, int idx);
 void game_add_blue(int n);
-void game_cam_shake(int kind);
+bool game_cam_event(const char *e);
 
 static float fr3(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
 static float ff3(UComp *c, const char *k, float d) { return (float)jnum(jget(c->f, k), d); }
@@ -136,8 +137,27 @@ bool comp3_pbi_set(UObj *o, bool val) {
     return false;
 }
 
+// DebrisParticle (pebbles): a size of its own, one in three black and a little nearer; FinishingRigidBody on those the
+// Knight's landings throw: once at rest for a while they shrink away (a room's own stay until he leaves it, as before)
+static void debris_enable(UObj *o, UComp *c) {
+    float k = fr3(ff3(c, "scaleMin", 1.25f), ff3(c, "scaleMax", 2)); o->sx = o->sy = k;
+    o->lz = ff3(c, "startZ", 0.019f) + fr3(0, 0.009f);
+    if (fr3(0, 1) < ff3(c, "blackChance", 0.3333f)) { o->sr.r = o->sr.g = o->sr.b = 0; o->lz -= 0.05f; }
+    if (o->rb.has && o->rb.angVel == 0) o->rb.angVel = fr3(-360, 360);
+}
+static void debris_update(UObj *o, UComp *c, float dt) {
+    if (o->bank != 1) return;
+    TM *t = c->st; if (!t) t = c->st = calloc(1, sizeof(TM));
+    if (!t->done) { if (o->rb.has && (o->rb.asleep || o->life > 6) && (t->t += dt) > 4) { t->done = true; t->t = 1; } return; }
+    float k = (t->t - dt) / (t->t > 0.001f ? t->t : 0.001f); t->t -= dt;
+    if (t->t <= 0.02f) { uo_destroy(o); return; }
+    o->sx *= k; o->sy *= k;
+}
 void comp3_enable(UObj *o, UComp *c) {
     switch (c->type) {
+        case C_HEROFX: hfx_comp_enable(o, c); break;
+        case C_KEEPSCALE: if (uo_comp(o, C_PS)) hfx_keep_scale(o, c); break;
+        case C_DEBRIS: debris_enable(o, c); break;
         case C_SPELLORB: { SGO *g = c->st; if (!g) break;   // SpellGetOrb.OnEnable: bursts out from where it is (the spell's orbs)
             g->state = 0; g->timer = 0; g->lerp = 0; g->accel = 0.5f; o->sr.en = true;
             g->sx = uo_wx(o); g->sy = uo_wy(o);
@@ -155,6 +175,7 @@ void comp3_enable(UObj *o, UComp *c) {
             float *w = c->st; if (!w) break; w[0] = 0; w[1] = ff3(c, "accelStart", 5);
             if (fb3(c, "blackWave", false)) { o->sr.r = o->sr.g = o->sr.b = 0; } else if (!fb3(c, "otherColour", false)) { o->sr.r = o->sr.g = o->sr.b = 1; }
             o->sr.a = 1;
+            if (!fb3(c, "doNotPositionZ", false)) uo_set_world_z(o, 0.1f);      // behind the Knight and the enemies
             break; }
         case C_SPRFADE: { SF *f = c->st; o->sr.r = f->c0[0]; o->sr.g = f->c0[1]; o->sr.b = f->c0[2]; o->sr.a = f->c0[3]; f->mode = fb3(c, "fadeInOnStart", false) ? 1 : 0; f->t = 0; break; }
         case C_SPRANIM: { SA *s = c->st; JVal *fr = jget(c->f, "frames"); int n = fr ? fr->n : 0;
@@ -268,6 +289,9 @@ void comps_end_boss_scene(void) {
 void comps_spawnjar_set(UObj *o, int tmpl, int hp) { UComp *c = uo_comp(o, C_SPAWNJAR); if (c && c->st) { ((SJ *)c->st)->tmpl = tmpl; ((SJ *)c->st)->hp = hp; } }
 void comp3_update(UObj *o, UComp *c, float dt) {
     switch (c->type) {
+        case C_HEROFX: hfx_comp_update(o, c, dt); break;
+        case C_KEEPSCALE: if (uo_comp(o, C_PS)) hfx_keep_scale(o, c); break;
+        case C_DEBRIS: debris_update(o, c, dt); break;
         case C_SPELLORB: { SGO *g = c->st; if (!g) break;
             // SpellGetOrb.Update: drifts out, then zooms back to where it came from and is collected (its sprite off, its
             // trail off, its "orb get" flash on). Not run, all of the spell cutscene's orbs stayed where they began: a white
@@ -304,7 +328,7 @@ void comp3_update(UObj *o, UComp *c, float dt) {
                 float by = ff3(c, "breakY", 94.55f);
                 if (uo_wy(o) <= by) {
                     uo_set_world_pos(o, uo_wx(o), by);
-                    extern void game_shake(float); game_shake(0.15f);
+                    game_cam_event("AverageShake");
                     for (int i = 0; i < o->ncol; i++) o->col[i].en = false;
                     o->sr.en = false; if (o->rb.has) { o->rb.vx = o->rb.vy = 0; }
                     JVal *bs = jget(jget(c->f, "breakSound"), "Clips");
@@ -434,7 +458,7 @@ void comp3_update(UObj *o, UComp *c, float dt) {
                 o->rb.vx = cosf(a) * s->speed; o->rb.vy = sinf(a) * s->speed; o->rb.g = 0;
                 if (sqrtf(dx * dx + dy * dy) < 0.8f) {
                     o->rb.vx = o->rb.vy = 0; o->sr.en = false; o->an.has = o->an.has;
-                    sfx_play("soul_orb_collect", 0.7f);
+                    { static const char *S[] = { "soul_pickup_1", "soul_pickup_2", "soul_pickup_3", "soul_pickup_4", "soul_pickup_5", "soul_pickup_6", "soul_pickup_7" }; sfx_play(S[rand() % 7], 0.7f); } uo_flash(uo_hero(), "flashSoulGet");
                     if (fb3(c, "awardSoul", true)) game_add_soul(2);
                     s->state = 2; s->t = 0.4f;
                 }
@@ -482,7 +506,7 @@ void comp3_update(UObj *o, UComp *c, float dt) {
                 v->activated = true;
             }
             if (!v->activated && o->rb.has && !o->rb.kin && (o->rb.contacts & 1)) {     // a cut vine hits the ground
-                snd3(o, c, "landSound"); game_cam_shake(1);
+                snd3(o, c, "landSound"); game_cam_event("AverageShake");
                 UObj *se = fref3(o, c, "slamEffect"); if (se) uo_set_active(se, true);
                 o->rb.kin = true; o->rb.vx = o->rb.vy = 0;
                 UObj *ed = fref3(o, c, "enemyDetector"); if (ed) uo_set_active(ed, false);
@@ -505,7 +529,7 @@ void comp3_update(UObj *o, UComp *c, float dt) {
                 for (int i = 0; i < n; i++) { UObj *q = uo_obj(i); UComp *oc = q && !q->destroyed ? uo_comp(q, C_DREAMORB) : NULL; if (oc && ((DO *)oc->st)->active && !((DO *)oc->st)->picked) left++; }
                 if (left == 0) { d->state = 2; d->t = 1; d->completed = true; const char *b = fs3(c, "playerdataBool", ""); if (b[0]) pd_set_bool(b, true); pd_set_int("dreamPlantsCompleted", pd_int("dreamPlantsCompleted") + 1); }
             } else if (d->state == 2) { d->t -= dt; if (d->t <= 0) { uo_broadcast("DREAM AREA DISABLE"); snd3(o, c, "growChargeSound"); d->state = 3; d->t = 1; } }
-            else if (d->state == 3) { d->t -= dt; if (d->t <= 0) { snd3(o, c, "growSound"); uo_anim_play(o, "Complete", true); game_cam_shake(1);
+            else if (d->state == 3) { d->t -= dt; if (d->t <= 0) { snd3(o, c, "growSound"); uo_anim_play(o, "Complete", true); game_cam_event("AverageShake");
                 UObj *dd = fref3(o, c, "dreamDialogue"); if (dd) uo_set_active(dd, true); d->state = 4; } }
             break; }
         case C_DREAMORB: {
@@ -552,7 +576,7 @@ bool comp3_hit(UObj *o, UComp *c, float dir, int atk) {
         UObj *g = spawn3(o, jget(c->f, "slashImpactPrefab"), uo_wx(o), uo_wy(o));
         if (g) { g->sx = g->sy = 0.9f; if (dir < 45) g->rz = fr3(340, 380); else if (dir < 135) g->rz = fr3(70, 110); else if (dir < 225) { g->rz = fr3(340, 380); g->sx = -0.9f; } else g->rz = fr3(250, 290); }
     } else if (atk == ATK_SPELL || atk == ATK_NAILBEAM) { UObj *g = spawn3(o, jget(c->f, "fireballHitPrefab"), uo_wx(o), uo_wy(o)); if (g) g->sx = g->sy = 0.5f; }
-    snd3(o, c, "deathSound1"); snd3(o, c, "deathSound2"); game_cam_shake(1);
+    snd3(o, c, "deathSound1"); snd3(o, c, "deathSound2"); game_cam_event("EnemyKillShake");
     o->mr = false; o->sr.en = false; if (o->rb.has) { o->rb.vx = o->rb.vy = 0; }
     UObj *pool = fref3(o, c, "pool");
     if (pool) {          // FlingUtils.FlingChildren: the blue spatters fly out and home in on the Knight
@@ -582,7 +606,7 @@ void comp3_trigger(UObj *o, UComp *c, UObj *other, int kind) {
             od->x1 = od->x0 + (l > 0 ? dx / l * r : 0); od->y1 = od->y0 + (l > 0 ? dy / l * r : 0);
             uo_set_world_pos(q, od->x0, od->y0); od->t = 0; od->state = 1;
         }
-        uo_anim_play(o, "Activate", true); snd3(o, c, "hitSound"); game_cam_shake(1);
+        uo_anim_play(o, "Activate", true); snd3(o, c, "hitSound"); game_cam_event("AverageShake");
         UObj *wf = fref3(o, c, "whiteFlash"); if (wf) uo_set_active(wf, true);
         spawn3(o, jget(c->f, "dreamImpact"), uo_wx(o), uo_wy(o));
         comps_event_register_send("DREAM PLANT HIT");
@@ -646,7 +670,7 @@ void comps_dream_impact(UObj *t) {
     dlg_dream_msg(fs3(c, "convoTitle", "GENERIC"), (int)jnum(jget(c->f, "convoAmount"), 8));
     spawn3(o, jget(c->f, "dreamImpactPrefab"), uo_wx(o), uo_wy(o));
     if (uo_comp(o, C_RECOIL)) comps_recoil_by_direction(o, uo_hero_x() < uo_wx(o) ? 0 : 180, 2);
-    o->flash = 0.2f;
+    uo_flash(o, "flashDreamImpact");
     s->t = 0.2f;
 }
 void comps_dream_make_ready(UObj *o) { UComp *c = o ? uo_comp(o, C_DREAMREACT) : NULL; if (c) ((TM *)c->st)->done = false; }
@@ -660,6 +684,52 @@ static void fling_n(UObj *o, JVal *pf, int lo, int hi, float smin, float smax, f
         float a = fr3(amin, amax) * (float)M_PI / 180, v = fr3(smin, smax);
         UObj *b = g->rb.has ? g : NULL; if (!b) for (UObj *k = g->child; k; k = k->next) if (k->rb.has) { b = k; break; }
         if (b) { b->rb.vx = cosf(a) * v; b->rb.vy = sinf(a) * v; }
+    }
+}
+// EnemyDeathEffects.EmitEffects, by its class and kind: the wave, the splashes and the puff where the enemy was, with the
+// body's flash, the sounds and the camera's shake
+static void death_shake(UObj *o, const char *e) {      // ShakeCameraIfVisible
+    if (fabsf(uo_wx(o) - uo_hero_x()) < 17 && fabsf(uo_wy(o) - uo_hero_y()) < 11) game_cam_event(e);
+}
+static void spawn_z(UObj *o, JVal *v, float x, float y, float z) { UObj *g = spawn3(o, v, x, y); if (g && !uo_comp(g, C_WAVE)) uo_set_world_z(g, z); }
+void comps_death_effects(UObj *o, UComp *c, UObj *corpse) {
+    const char *kind = c->cls + 17;                    // after "EnemyDeathEffects"
+    JVal *eo = jget(c->f, "effectOrigin"); float x = uo_wx(o) + (float)jnum(jget(eo, "x"), 0), y = uo_wy(o) + (float)jnum(jget(eo, "y"), 0);
+    float z = uo_wz(o) + (float)jnum(jget(eo, "z"), 0);
+    int type = (int)jnum(jget(c->f, "enemyDeathType"), 0);
+    if (!kind[0]) {
+        uo_flash(corpse, "flashInfected");
+        if (type == 4) {                               // SmallInfected
+            uo_play_at(o, "enemy_death_sword", 1, fr3(1.2f, 1.4f)); uo_play_at(o, "enemy_damage", 1, fr3(1.2f, 1.4f));
+            spawn_z(o, jget(c->f, "deathWaveInfectedSmallPrefab"), x, y, z);
+            fling_n(o, jget(c->f, "spatterOrangePrefab"), 8, 10, 15, 20, 0, 360, x, y);
+        } else if (type == 5) {                        // LargeInfected (the game throws 75 to 80 drops)
+            uo_play_at(o, "enemy_death_sword", 1, 0.75f); uo_play_at(o, "enemy_damage", 1, 0.75f);
+            spawn_z(o, jget(c->f, "deathPuffLargePrefab"), x, y, z); spawn_z(o, jget(c->f, "deathWaveInfectedPrefab"), x, y, z);
+            fling_n(o, jget(c->f, "spatterOrangePrefab"), 40, 45, 20, 25, 0, 360, x, y);
+            death_shake(o, "AverageShake");
+        } else if (type == 0) {
+            snd3(o, c, "enemyDeathSwordAudio"); snd3(o, c, "enemyDamageAudio");
+            spawn_z(o, jget(c->f, "deathWaveInfectedPrefab"), x, y, z); spawn_z(o, jget(c->f, "deathPuffMedPrefab"), x, y, z);
+            fling_n(o, jget(c->f, "spatterOrangePrefab"), 8, 10, 15, 20, 0, 360, x, y);
+            death_shake(o, "EnemyKillShake");
+        }
+    } else if (!strcmp(kind, "Uninfected")) {
+        uo_flash(corpse, "flashFocusHeal");
+        spawn_z(o, jget(c->f, "uninfectedDeathPt"), x, y, z);
+        fling_n(o, jget(c->f, "slashEffectGhost1"), 8, 8, 2, 35, 0, 360, x, y); fling_n(o, jget(c->f, "slashEffectGhost2"), 2, 3, 2, 35, 0, 360, x, y);
+        snd3(o, c, "enemyDeathSwordAudio"); snd3(o, c, "enemyDamageAudio");
+        death_shake(o, "EnemyKillShake"); spawn_z(o, jget(c->f, "whiteWave"), x, y, z);
+    } else if (!strcmp(kind, "BlackKnight")) {
+        uo_flash(corpse, "flashFocusHeal");
+        spawn_z(o, jget(c->f, "deathPuffLargePrefab"), x, y, z); snd3(o, c, "enemyDeathSwordAudio"); snd3(o, c, "enemyDamageAudio");
+        death_shake(o, "AverageShake"); spawn_z(o, jget(c->f, "deathWaveInfectedPrefab"), x, y, z);
+    } else if (!strcmp(kind, "Bubble")) {
+        uo_flash(corpse, "flashFocusHeal"); death_shake(o, "EnemyKillShake"); spawn_z(o, jget(c->f, "bubblePopPrefab"), x, y, z);
+    } else if (!strcmp(kind, "NoEffect")) uo_flash(corpse, "flashFocusHeal");
+    if ((type == 0 || type == 1 || type == 4 || type == 5) && strncmp(uo_room_name(), "GG_", 3) && pd_bool("hasDreamNail")) {      // EmitEssence: now and then a little essence
+        bool spent = pd_int("dreamOrbsSpent") > 0; int of = pd_bool("equippedCharm_30") ? (spent ? 40 : 200) : spent ? 60 : 300;
+        if (rand() % of == 0) { spawn_z(o, jget(c->f, "dreamEssenceCorpseGetPrefab"), x, y, z); pd_set_int("dreamOrbs", pd_int("dreamOrbs") + 1); pd_set_int("dreamOrbsSpent", pd_int("dreamOrbsSpent") - 1); uo_broadcast("DREAM ORB COLLECT"); }
     }
 }
 bool comps_hit_effect(UObj *o, float dir) {

@@ -5,6 +5,7 @@
 #include "comps.h"
 #include "comps2.h"
 #include "uo.h"
+#include "herofx.h"
 #include "fsm.h"
 #include "pd.h"
 #include "hero.h"
@@ -21,7 +22,7 @@ UObj *comps_tree_obj(UObj *o, int idx);
 void comps_pbi_key(UObj *o, UComp *c, char *buf, int n);
 void game_add_blue(int n);
 int game_darkness_level(void);
-void game_cam_shake(int kind);
+bool game_cam_event(const char *e);
 
 #ifdef __HOST__
 #define TR(...) do { static int tr_ = -1; if (tr_ < 0) tr_ = getenv("HK_FSMTRACE") != NULL; if (tr_) fprintf(stderr, __VA_ARGS__); } while (0)
@@ -194,7 +195,7 @@ static void extra_damage(UObj *o, int type) {      // ExtraDamageable.RecieveExt
     x->frame = uo_frame;
     if (strcmp(o->tag, "Spell Vulnerable") && hm_invincible(o)) return;
     snd_table(o, jget(c->f, "impactClipTable"), 1);
-    o->flash = 0.12f;                                // flashSporeQuick / flashDungQuick
+    uo_flash(o, type == 0 ? "flashSporeQuick" : "flashDungQuick");
     if (!uo_comp(o, C_HEALTH) || hm_is_dead(o)) return;
     uo_send_event(o, "EXTRA DAMAGED");                // HealthManager.ApplyExtraDamage
     int hp = hm_get_hp(o) - (type == 2 ? 2 : 1);
@@ -267,7 +268,7 @@ static void bk_break(UObj *o, UComp *c, float amin, float amax, float mult) {
     snd_table(o, jget(c->f, "breakAudioClipTable"), 1);
     send_hit_field(o, c, "hitEventReciever");
     if (fbo(c, "forwardBreakEvent", false)) uo_send_event(o, "BREAK");
-    game_cam_shake(1);
+    game_cam_event("EnemyKillShake");
     b->broken = true;
     TR("[comp] Breakable %s broken\n", o->name);
 }
@@ -336,7 +337,7 @@ static void flip_update(UObj *o, UComp *c, PS *s, float dt) {
 static void flip_cancel(UObj *o, UComp *c, PS *s) {    // a nail hit on the top spikes cuts the flip short
     if (!s || s->state != 4) return;
     spawn_field(o, c, "nailStrikePrefab", uo_wx(o), uo_wy(o));
-    snd(o, c, "hitSound"); game_cam_shake(1);
+    snd(o, c, "hitSound"); game_cam_event("EnemyKillShake");
     snd(o, c, "flipBackSound");
     UObj *an = plat_anim(o, c); play(an, "Flip Up 1N"); s->t = clip_len(an, "Flip Up 1N"); s->state = 5;
 }
@@ -365,7 +366,7 @@ void comp2_shroom_nail(UObj *o, bool effects) {
         play(an, cl); s->t = clip_len(an, cl); s->state = 2;
         snd_name(o, "bounce_shroom_small", 0.8f);
     }
-    if (uo_time > shroomNextShake) { game_shake(0.25f); shroomNextShake = uo_time + 0.25f; }    // EnemyKillShake
+    if (uo_time > shroomNextShake) { game_cam_event("EnemyKillShake"); shroomNextShake = uo_time + 0.25f; }
     if (!effects) return;
     UObj *he = fref(o, c, "hitEffect"); if (he) uo_set_active(he, true);
     spawn_field(o, c, "heroParticlePrefab", uo_hero_x(), uo_hero_y() - 1.5f);
@@ -411,7 +412,7 @@ static void cocoon_hit(UObj *o, UComp *c, UObj *other, bool spell) {
     snd(o, c, "deathSound");
     cocoon_broken(o, c);
     pd_set_int("cocoonsBroken", pd_int("cocoonsBroken") + 1);
-    game_cam_shake(1);
+    game_cam_event("EnemyKillShake");
     if (fl_n == 0) game_add_blue(2);       // no scuttler prefab in this room: give the lifeblood directly
 }
 
@@ -664,6 +665,7 @@ void comp2_trigger(UObj *o, UObj *other, int kind) {
     for (int i = 0; i < o->ncomp; i++) {
         UComp *c = &o->comp[i]; if (!c->en) continue;
         switch (c->type) {
+            case C_ENVIRO: if (heroLayer) { if (kind == 2) hfx_environment_back(); else if (kind == 0) hfx_environment(fin(c, "environmentType", 0)); } break;
             case C_MUSICREGION:
                 if (!heroLayer || kind == 1) break;
                 if (kind == 0) { JVal *mc = jget(c->f, "enterMusicCue"); const char *g = mc ? jstr(jget(mc, "asset"), NULL) : NULL; if (g) game_music_cue(g, fbo(c, "minesDelay", false) ? 2.35f : 0, ffl(c, "enterTransitionTime", 1)); }
@@ -714,7 +716,7 @@ void comp2_trigger(UObj *o, UObj *other, int kind) {
                 BL *b = c->st; if (kind != 0 || b->state != 0 || !tag_is(other, "Nail Attack")) break;
                 pd_set_bool(fst(c, "playerDataBool", "cityBridge1"), true);
                 snd(o, c, "switchSound"); snd_name(o, "lever_hit", 1);
-                game_freeze(0.05f); game_cam_shake(1);
+                game_freeze(0.05f); game_cam_event("EnemyKillShake");
                 UObj *ho = fref(o, c, "hitOrigin");
                 spawn_field(o, c, "strikeNailPrefab", ho ? uo_wx(ho) : uo_wx(o), ho ? uo_wy(ho) : uo_wy(o));
                 play(o, "Lever Hit");
@@ -789,7 +791,7 @@ void comp2_trigger(UObj *o, UObj *other, int kind) {
 }
 bool comp2_wants_triggers(UObj *o) {
     for (int i = 0; i < o->ncomp; i++) switch (o->comp[i].type) {
-        case C_MUSICREGION: case C_CONVEYORZONE: case C_CONVEYORSPEED: case C_WAKEREGION: case C_ENEMYMSG: case C_POLE: case C_VINE:
+        case C_ENVIRO: case C_MUSICREGION: case C_CONVEYORZONE: case C_CONVEYORSPEED: case C_WAKEREGION: case C_ENEMYMSG: case C_POLE: case C_VINE:
         case C_JELLYEGG: case C_ACTCHILDREN: case C_HEALTHCOCOON: case C_BRIDGELEVER: case C_STALACTITE: case C_TRIGGERENTER:
         case C_DAMAGEENEMIES: case C_PUSHRUBBLE: case C_VINECUT: case C_DREAMPLANT: case C_TOUCHSHAKE: case C_DMGTICKER: return true;
         default: break;
@@ -844,7 +846,12 @@ void comps_save_persistent(void) {
         for (int j = 0; j < o->ncomp; j++) {
             UComp *c = &o->comp[j];
             if (c->type == C_PBI) {
-                if (uo_comp(o, C_HEALTH) || jbool(jget(c->f, "dontSave"), false)) continue;
+                if (jbool(jget(c->f, "dontSave"), false)) continue;
+                if (uo_comp(o, C_HEALTH)) {     // a kill is saved as it happens (hm_die); of two enemies with one name, the live one has the last word
+                    if (!uo_active(o) || hm_is_dead(o)) continue;
+                    comps_pbi_key(o, c, k, sizeof k); if (pd_bool(k)) pd_set_bool(k, false);
+                    continue;
+                }
                 bool act = false;
                 UComp *bc = uo_comp(o, C_BREAKABLE), *hc = uo_comp(o, C_HEALTHCOCOON);
                 if (bc && bc->st) act = ((BK *)bc->st)->broken;
@@ -861,6 +868,23 @@ void comps_save_persistent(void) {
             }
         }
     }
+}
+
+// GameManager.ResetSemiPersistentItems: resting at a bench, dying and waking up at a bench bring back the enemies that
+// stay dead meanwhile, and refill the Soul Totems. The room's own items hear RESET first (a used totem lights up again)
+void comps_reset_semi_persistent(void) {
+    int n = uo_count();
+    for (int i = 0; i < n; i++) {
+        UObj *o = uo_obj(i); if (!o || o->destroyed || o->pseudo || !uo_active(o)) continue;
+        for (int j = 0; j < o->ncomp; j++) {
+            UComp *c = &o->comp[j]; Fsm *f = NULL;
+            if ((c->type != C_PBI && c->type != C_PII) || !fbo(c, "semiPersistent", false)) continue;
+            if (c->type == C_PII) f = fsm_with_var(o, "Value", V_INT);
+            else if (!uo_comp(o, C_HEALTH) && !uo_comp(o, C_BREAKABLE) && !uo_comp(o, C_HEALTHCOCOON)) f = fsm_with_var(o, "Activated", V_BOOL);
+            if (f) fsm_event(f, "RESET");
+        }
+    }
+    pd_clear_prefix("pbs:"); pd_clear_prefix("pis:");
 }
 
 // RuinsLift / LiftChain methods called from the lift FSMs (CallMethodProper)

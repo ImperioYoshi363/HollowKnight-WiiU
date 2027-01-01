@@ -436,6 +436,17 @@ void gfx_tint_mode(bool mult) {
     if (tintMode == (int)mult) return;
     tintMode = mult; C2D_SetTintMode(mult ? C2D_TintMult : C2D_TintSolid);
 }
+void spr_draw_flash(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float alpha, const float rgb[3], float amount) {
+    if (!s->loaded || frame < 0 || frame >= s->nframes) return;
+    const Frame *f = &s->frames[frame]; if (!f->img.tex || !f->img.tex->data) return;
+    float L = sx >= 0 ? f->ox * sx : -(f->ox + f->w) * -sx;
+    float T = sy >= 0 ? f->oy * sy : -(f->oy + f->h) * -sy;
+    C2D_DrawParams p = { { x, y, f->w * sx, f->h * sy }, { -L, -T }, 0.5f, -angleDeg * 3.14159265f / 180.0f };
+    u32 c = C2D_Color32f(rgb[0], rgb[1], rgb[2], alpha < 0 ? 0 : alpha > 1 ? 1 : alpha);
+    C2D_ImageTint tint; for (int i = 0; i < 4; i++) { tint.corners[i].color = c; tint.corners[i].blend = amount; }
+    gfx_tint_mode(false);
+    C2D_DrawImage(f->img, &p, &tint);
+}
 void spr_draw_col(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float r, float g, float b, float alpha, float flash) {
     if (r > 0.99f && g > 0.99f && b > 0.99f) { spr_draw_ex(s, frame, x, y, sx, sy, angleDeg, alpha, flash); return; }
     if (!s->loaded || frame < 0 || frame >= s->nframes) return;

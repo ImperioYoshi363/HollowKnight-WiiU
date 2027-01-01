@@ -85,6 +85,7 @@ typedef struct {
     bool hasDash, hasWalljump, hasDoubleJump;
     bool dead; float deadTimer;
     float hazardTimer;                 // hazard death -> respawn delay
+    bool hidden;                       // his renderer is off: a hazard's or his death's own body plays instead
     bool sitting;
     bool animCtrlStopped;              // HeroAnimationController.StopControl (FSMs animate the Knight)
     int forceFootstep;                 // ForceHeroFootstepSound (0 off)
@@ -196,7 +197,8 @@ void game_save_now(void);
 bool game_nonslider(float x0, float y0, float x1, float y1);
 int  game_darkness_level(void);
 void game_add_blue(int n);
-void game_cam_shake(int kind);
+bool game_cam_event(const char *e);           // an event of the camera's "CameraShake" FSM
+void game_cam_rumble(const char *name, bool on);
 void game_global_event(const char *ev);
 void game_load_level(const char *name);   // NonSlider walls of this room
 const char *game_entry_gate(void);

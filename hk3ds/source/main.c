@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "rumble.h"
 #include "gfx.h"
 #include "video.h"
 #include "audio.h"
@@ -146,7 +147,7 @@ int main(int argc, char **argv) {
         float dt = (now - last) / 1000.0f; last = now;
         if (dt > 1 / 20.0f) dt = 1 / 20.0f;
         if (dt <= 0) dt = 1 / 60.0f;
-        audio_update(dt);
+        audio_update(dt); rumble_update(dt);
 
         if (st == ST_MENU) {
             int r = menu_update(dt, down);

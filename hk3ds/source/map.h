@@ -13,4 +13,8 @@ bool map_world_view(void);             // the whole map (a tap on the bottom scr
 void map_touch(bool down, bool held, int x, int y);   // the bottom screen's touches (down: just touched; held: still touching)
 bool map_marking(void);                // placing markers (Iselda's): the marker button on the bottom screen's map
 bool map_has_markers(void);
+void map_draw_tv(void);                // Quick Map held: the map over the game, on the top screen (the TV)
+void map_tv_reset(void);               // back to the area (let go)
+void map_tv_next(void);                // the area, all of Hallownest, all of it close up
+void map_tv_pan(float dx, float dy);
 const char *map_last_scene(void);      // the last room entered that has a place on the map (where the shade shows)

@@ -18,9 +18,10 @@ arte a 720p y las cinemáticas del inicio en video de 720p.
 
 - Hollow Knight instalado en el PC, versión de Windows.
 - Windows 10 u 11 de 64 bits. Mejor con 16 GB de memoria o más.
-- Unos 25 GB libres en el disco mientras se crea; mejor en un SSD.
+- Unos 25 GB libres en el disco mientras se crea (31 con el instalable); mejor en un SSD.
 - Conexión a internet la primera vez (descarga unos 250 MB).
-- Una Wii U con [Aroma](https://aroma.foryour.cafe/) y unos 6 GB libres en su tarjeta SD.
+- Una Wii U con [Aroma](https://aroma.foryour.cafe/) y unos 6 GB libres en su tarjeta SD. Con [el instalable](#los-dos-formatos)
+  también sirve Tiramisu, y hace falta el `otp.bin` de tu consola.
 
 ### ¿Tengo que instalar algo más?
 
@@ -50,19 +51,68 @@ perder lo hecho.
 
 1. Descarga el .zip de [Releases](https://github.com/ImperioYoshi363/HollowKnight-WiiU/releases) y descomprímelo completo.
 2. Abre `Hollow Knight para Wii U.exe` y elige el idioma (español, inglés, portugués o francés).
-3. Revisa que encontró tu juego y pulsa **Crear**. Tarda [unas 2 horas en un PC de 6 núcleos](#cuánto-tarda).
+3. Revisa que encontró tu juego, elige [el formato](#los-dos-formatos) y pulsa **Crear**. Tarda [unas 2 horas en un PC de 6 núcleos](#cuánto-tarda).
    Puedes detenerlo, cerrar la ventana o apagar el PC, y después sigue donde iba.
 4. Pon en el PC la tarjeta SD de tu Wii U, elígela y pulsa **Copiar a la SD**. Cada archivo se vuelve a leer para comprobarlo.
    Si ya tenías el juego, tus partidas y ajustes no se tocan.
-5. Pon la tarjeta en la Wii U y abre Hollow Knight desde el menú de la consola.
+5. Pon la tarjeta en la Wii U y abre Hollow Knight desde el menú de la consola. Si es el instalable, [instálalo](#instalarlo)
+   antes.
 
 El programa no está firmado, así que Windows puede avisar de que no lo conoce. La primera vez descarga
 [AssetRipper](https://github.com/AssetRipper/AssetRipper) y [FFmpeg](https://ffmpeg.org) de sus propias páginas.
+
+### Los dos formatos
+
+| | App en la tarjeta SD (`.wuhb`) | Instalable (WUP) |
+|---|---|---|
+| Dónde queda | En la tarjeta SD | En la consola o en su disco USB |
+| Con qué funciona | Aroma | Aroma y Tiramisu |
+| Qué pide | Nada más | El `otp.bin` de tu consola |
+| Partidas | En la tarjeta SD | En la tarjeta SD, las mismas |
+
+Puedes hacer los dos. Con el juego ya convertido, el instalable tarda cerca de un minuto.
+
+**El `otp.bin`** tiene las llaves de tu propia consola, y la Wii U solo instala lo que va cifrado con ellas. Lo saca
+[Dumpling](https://github.com/dumpling-app/dumpling), con la opción de los archivos para jugar en línea con Cemu, y lo deja en la tarjeta,
+en `dumpling/Online Files`. Con la tarjeta puesta, el programa lo encuentra solo. Únicamente lo lee: no lo copia, no lo guarda y no lo
+envía. No se lo pases a nadie, y no compartas el instalable, porque lleva el juego entero.
+
+### Instalarlo
+
+1. El programa copia el instalable a `install/HollowKnightWiiU`, en la tarjeta.
+2. Instala esa carpeta en la consola o en su disco USB, con unos 6 GB libres: en Aroma, con NUSspli (**Install content**); en
+   Tiramisu, con WUP Installer GX2.
+3. Cuando ya lo hayas abierto, puedes borrar esa carpeta de la tarjeta. No borres `wiiu/apps/HollowKnight`: ahí están tus partidas.
+   Juega siempre con la tarjeta puesta.
+
+Si sale el error 199-9999, faltan los parches de firma; en Aroma son `01_sigpatches.rpx`, en `wiiu/environments/aroma/modules/setup`.
+
+### Si ya lo creaste con una versión anterior
+
+**No hay que convertirlo otra vez.** Descarga la versión nueva, pon en el PC la tarjeta SD de tu Wii U, abre el programa y pulsa
+**Actualizar**: cambia solo el programa de la consola, en unos segundos, en la tarjeta y en el PC. Sirve aunque hayas borrado todo del
+PC, y no toca tus partidas ni tus ajustes. Para tener el instalable, elige ese formato: usa el juego que ya está en el PC.
+
+## Controles
+
+Se juega con el GamePad o con un Wii U Pro Controller. Los botones se pueden cambiar en Opciones.
+
+| Botón | Qué hace |
+|---|---|
+| B / Y / A / R | Saltar / aguijón / concentrarse y lanzar hechizos / avance rápido |
+| X / ZR / ZL | Aguijón onírico / hechizo rápido / Corazón de cristal |
+| **Mantener L** | **El mapa, en la tele** (en el GamePad se ve siempre). Sin soltarlo, − pasa de esta zona a todo Hallownest y a una vista de cerca, que se mueve con la palanca derecha |
+| − / + | Inventario y amuletos / pausa |
+| Pulsar la palanca izquierda | Intercambia lo que muestran la tele y el GamePad |
+
+Tocar el mapa en el GamePad también cambia entre la zona y todo Hallownest, y coloca los marcadores de Iselda.
 
 ## Qué se ha probado
 
 - **En una Wii U real** (Aroma): el juego hecho con estos mismos conversores, a unos 60 FPS, con cargas rápidas, las cinemáticas
   del inicio a 720p y guardado. Todavía nadie lo ha jugado de principio a fin en la consola.
+- **El instalable, en la misma consola**, con Aroma y con Tiramisu: se instala, se abre y guarda. Se probó uno hecho con el mismo
+  empaquetador que lleva el programa.
 - **El programa de Windows, desde cero**, en un PC (Windows 11) con la copia de Steam, versión 1.5.12620: se detuvo y se reanudó a
   propósito, y el resultado se comparó con el juego probado en la consola. Escenarios, colisiones, videos y efectos de sonido son
   idénticos; lo demás solo cambia en el orden y los nombres que AssetRipper pone en cada extracción.
@@ -98,6 +148,8 @@ Los comandos están en el [README en inglés](README.md#building-it). Los coment
 - **[devkitPro](https://devkitpro.org)**: wut, devkitPPC y wuhbtool, las herramientas con las que se hace todo el homebrew de Wii U.
 - **[AssetRipper](https://github.com/AssetRipper/AssetRipper)** (GPL-3.0) y **[FFmpeg](https://ffmpeg.org)** con x264 (GPL): extraen el juego y
   convierten sus videos y sonidos.
+- **[NUSPacker](https://github.com/Maschell/nuspacker)**, de timogus y Maschell (GPL-3.0), y [WiiUBrew](https://wiiubrew.org): cómo es
+  por dentro un instalable de Wii U. El empaquetador de aquí es propio.
 - stb (Sean Barrett), libdeflate (Eric Biggers), tinf (Joergen Ibsen), newlib, Python, NumPy, Pillow, PyYAML, cryptography, y Cemu
   y Aroma, usados para probarlo.
 

@@ -282,7 +282,7 @@ static void update_box(int yn, float dt) {
 }
 
 /* ---------------- prompt markers ---------------- */
-typedef struct { UObj *o, *owner; char label[24]; float x, y, a, t; bool up; } Prompt;
+typedef struct { UObj *o, *owner; char label[24]; float x, y, a, t; bool up, gone; } Prompt;      // gone: hidden for good, its slot is free once it has faded out
 static Prompt PR[8];
 
 static void set_label(Prompt *p, const char *label) {
@@ -317,16 +317,17 @@ UObj *prompt_create(float wx, float wy) {
 
 UObj *prompt_show(UObj *owner, UObj *existing, const char *label, float wx, float wy) {
     Prompt *p = existing ? prompt_of(existing) : NULL;
-    if (!p) { UObj *o = existing ? existing : uo_alloc_pseudo("Prompt Marker"); p = o ? (prompt_of(o) ? prompt_of(o) : prompt_new(o)) : NULL; }
+    if (!p) { bool room = false; for (int i = 0; i < 8; i++) if (!PR[i].o) room = true;
+              UObj *o = existing ? existing : room ? uo_alloc_pseudo("Prompt Marker") : NULL; p = o ? prompt_new(o) : NULL; }
     if (!p || !p->o) return NULL;
     p->o->native = prompt_native;
     if (!p->o->parent) { p->o->lx = wx; p->o->ly = wy; }
     set_label(p, label);
-    p->owner = owner; p->up = true; p->t = 0;
+    p->owner = owner; p->up = true; p->gone = false; p->t = 0;
     return p->o;
 }
 void prompt_hide(UObj *m) {
-    for (int i = 0; i < 8; i++) if (PR[i].o == m && m) { PR[i].up = false; PR[i].owner = NULL; }
+    for (int i = 0; i < 8; i++) if (PR[i].o == m && m) { PR[i].up = false; PR[i].owner = NULL; PR[i].gone = true; }
 }
 
 /* ---------------- NPC title (Area Title Control, NPC branch) ---------------- */
@@ -561,10 +562,11 @@ void dlg_update(float dt) {
     gg_challenge_update(dt);
     for (int i = 0; i < 8; i++) {
         Prompt *p = &PR[i]; if (!p->o) continue;
+        if (!p->o->used || p->o->destroyed) { p->o = NULL; continue; }
         p->t += dt;
         if (p->up && p->owner && !uo_active(p->owner)) p->up = false;     // PromptMarker.Update: owner gone -> Hide
         if (p->up) { p->a += dt / 0.25f; if (p->a > 1) p->a = 1; }
-        else { p->a -= dt / 0.25f; if (p->a <= 0) { p->a = 0; } }
+        else { p->a -= dt / 0.25f; if (p->a <= 0) { p->a = 0; if (p->gone) { uo_destroy(p->o); p->o = NULL; } } }
     }
     if (T.pending && T.pendFrames-- <= 0) { Fsm *f = T.pending; T.pending = NULL; title_npc_now(f); }
     if (T.up) { T.a += dt / 0.5f; if (T.a > 1) T.a = 1; }
@@ -591,6 +593,11 @@ void dlg_draw_world(float camx, float camy) {
 static void draw_clip(const Clip *c, float cx, float y, float sc, float a) {
     int fr = clip_frame(c); if (fr < 0) return;
     spr_draw(&D, fr, cx, y, sc, sc, a);
+}
+
+// a clip of dialog.spr drawn t seconds in, for the other messages (msgs.c)
+void dlg_draw_clip(const char *name, float t, float cx, float y, float sc, float a) {
+    Clip c; clip_play(&c, name); c.t = t; draw_clip(&c, cx, y, sc, a);
 }
 
 static void draw_box(int yn) {

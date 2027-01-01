@@ -4,6 +4,7 @@
 // Only the chosen language's sheets are loaded, a few at a time, as the game asks for them; switching language
 // retires the old ones, freed at the next safe point (lang_gc: nothing may still be showing their text).
 // lang_port() gives the Spanish for the lines the port draws itself (romfs:/text/es/_port.txt, tools/port_text.py).
+#include "rumble.h"
 #include "lang.h"
 #include "gfx.h"
 #include <stdio.h>
@@ -135,6 +136,7 @@ void settings_load(void) {
         else if (sscanf(ln, "sound %d", &v) == 1 && v >= 0 && v <= 10) g_sfxVolume = v / 10.0f;
         else if (sscanf(ln, "hints %d", &v) == 1) g_hints = v != 0;
         else if (sscanf(ln, "lowfx %d", &v) == 1) g_lowFx = v != 0;
+        else if (sscanf(ln, "rumble %d", &v) == 1) g_rumble = v != 0;
         else { unsigned b; if (sscanf(ln, "bind %d %u", &v, &b) == 2 && v >= 0 && v < 9) g_bind[v] = b; }
     }
     fclose(f);
@@ -142,7 +144,7 @@ void settings_load(void) {
 void settings_save(void) {
     mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/hk3ds", 0777);
     FILE *f = fopen("sdmc:/3ds/hk3ds/settings.txt", "wb"); if (!f) return;
-    fprintf(f, "lang %d\nmusic %d\nsound %d\nhints %d\nlowfx %d\n", g_lang, (int)(g_musicVolume * 10 + 0.5f), (int)(g_sfxVolume * 10 + 0.5f), g_hints ? 1 : 0, g_lowFx ? 1 : 0);
+    fprintf(f, "lang %d\nmusic %d\nsound %d\nhints %d\nlowfx %d\nrumble %d\n", g_lang, (int)(g_musicVolume * 10 + 0.5f), (int)(g_sfxVolume * 10 + 0.5f), g_hints ? 1 : 0, g_lowFx ? 1 : 0, g_rumble ? 1 : 0);
     for (int i = 0; i < 9; i++) if (g_bind[i]) fprintf(f, "bind %d %u\n", i, g_bind[i]);
     fclose(f);
 }

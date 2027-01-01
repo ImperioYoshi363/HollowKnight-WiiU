@@ -42,7 +42,14 @@ typedef struct {
 
 typedef struct { float x, y, vx, vy, age, life, size, rot, rotv, grav, c[4], r[3]; short em; } Part;
 
+// The Wii U draws them all: at the New 3DS's 420, Queen's Gardens showed less than half of its own
+#if defined(__WIIU__) || defined(HK_720)
+#define MAX_EM 900
+#define BUDGET 1200
+#else
 #define MAX_EM 320
+#define BUDGET 420
+#endif
 static Emitter ems[MAX_EM]; static int nems;     // nems: slots in use up to here (object emitters free theirs)
 static Part *parts; static int nparts, cap;
 // the object emitters' sheets, one per object bank: 0 the room's (<room>_pto.spr), 1 the Knight's and the prefabs he spawns
@@ -150,7 +157,7 @@ static int budget(void) {
 #else
         n3 = getenv("HK_EMU_O3DS") == NULL;
 #endif
-        b = n3 && !g_lowmem ? 420 : 160;
+        b = n3 && !g_lowmem ? BUDGET : 160;
     }
     return b;
 }

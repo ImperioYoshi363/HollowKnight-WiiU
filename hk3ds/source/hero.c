@@ -3,6 +3,7 @@
 // Differences: Box2D is replaced by box moves on the room's collision grid (world.h); coroutines are small timers;
 // audio, particles and vibration are reduced to the sounds the demake has.
 #include "hero.h"
+#include "herofx.h"
 bool g_testGod;     // room-cycle test runs (game.c)
 #include "charms.h"
 #include "uo.h"
@@ -226,7 +227,7 @@ static void SetState(ActorState s) {
 /* ---------------- cancels / resets ---------------- */
 static void CancelJump(void) { C->jumping = false; P.jumpReleaseQueuing = false; P.jump_steps = 0; }
 static void CancelDoubleJump(void) { C->doubleJumping = false; P.doubleJump_steps = 0; }
-static void CancelDash(void) { C->shadowDashing = false; C->dashing = false; P.dash_timer = 0; AffectedByGravity(true); hero_sharp_shadow(false); }
+static void CancelDash(void) { C->shadowDashing = false; C->dashing = false; P.dash_timer = 0; AffectedByGravity(true); hero_sharp_shadow(false); hfx_dash_end(); }
 static void CancelWallsliding(void) { C->wallSliding = false; P.wallSlidingL = P.wallSlidingR = false; P.touchingWallL = P.touchingWallR = false; }
 static void CancelBackDash(void) { C->backDashing = false; }
 static void ResetAttacks(void) { C->nailCharging = false; C->attacking = false; C->upAttacking = false; C->downAttacking = false; P.attack_time = 0; }
@@ -248,7 +249,7 @@ static void ResetHardLandingTimer(void) { P.hardLandingTimer = 0; P.fallTimer = 
 static void BackOnGround(void) {
     if (P.landingBufferSteps <= 0) {
         P.landingBufferSteps = LANDING_BUFFER_STEPS;
-        if (!C->onGround && !P.hardLanded) { sfx_play("hero_land_soft", 0.8f); fsSoftLandT = 0.18f; }
+        if (!C->onGround && !P.hardLanded) { hfx_land(false); fsSoftLandT = 0.18f; }
     }
     C->falling = false; P.fallTimer = 0; P.dashLandingTimer = 0; C->willHardLand = false;
     P.hardLandingTimer = 0; P.hardLanded = false; P.jump_steps = 0;
@@ -260,7 +261,7 @@ static void BackOnGround(void) {
 
 static void DoHardLanding(void) {
     AffectedByGravity(true); ResetInput(); SetState(AS_HARD_LANDING); CancelAttack(); P.hardLanded = true;
-    sfx_play("hero_land_hard", 1.0f); game_shake(0.15f);
+    sfx_play("hero_land_hard", 1.0f); game_cam_event("AverageShake"); hfx_land(true);
 }
 
 static void JumpReleased(void) {
@@ -280,11 +281,11 @@ static void FinishedDashing(void) {
 
 /* ---------------- actions ---------------- */
 static void HeroJump(void) {
-    sfx_play("hero_jump", 0.8f);
+    sfx_play("hero_jump", 0.8f); hfx_jump();
     ResetLook(); C->recoiling = false; C->jumping = true; P.jumpQueueSteps = 0; P.jumped_steps = 0; P.doubleJumpQueuing = false;
 }
 static void DoWallJump(void) {
-    sfx_play("hero_wall_jump", 0.9f);
+    sfx_play("hero_wall_jump", 0.9f); hfx_wall_jump();
     if (P.touchingWallL) { FaceRight(); P.wallJumpedR = true; P.wallJumpedL = false; }
     else if (P.touchingWallR) { FaceLeft(); P.wallJumpedR = false; P.wallJumpedL = true; }
     CancelWallsliding();
@@ -295,7 +296,7 @@ static void DoWallJump(void) {
     C->jumping = true; P.wallLockSteps = 0; P.wallLocked = true; P.jumpQueueSteps = 0; P.jumped_steps = 0;
 }
 static void DoDoubleJump(void) {
-    sfx_play("hero_double_jump", 0.9f);
+    sfx_play("hero_wings", 0.9f); hfx_double_jump();
     ResetLook(); C->jumping = false; C->doubleJumping = true; P.doubleJump_steps = 0; P.doubleJumped = true;
 }
 
@@ -334,7 +335,7 @@ static void Attack(int dir) {
         else { C->downAttacking = true; P.slashAngle = 270; }
     }
     P.altAttackTime = P.timeSinceLevelLoad;
-    StartSlash();
+    StartSlash(); hfx_attack(P.attackDir);
 }
 
 static void DoAttack(void) {
@@ -359,9 +360,10 @@ static void HeroDash(void) {
     if (pd_bool("hasShadowDash") && P.shadowDashTimer <= 0) {
         P.shadowDashTimer = SHADOW_DASH_COOLDOWN;
         C->shadowDashing = true;
-        sfx_play(charm_act(16) ? "hero_shade_dash_charm" : "hero_shade_dash", 1.0f);
+        sfx_play(charm_act(16) ? "hero_shade_dash_2" : "hero_shade_dash_1", 1.0f);
         hero_sharp_shadow(charm_act(16));
     }
+    hfx_dash(C->shadowDashing, P.dashingDown);
 }
 
 /* ---------------- recoil / bounce (called by the nail slash and enemies) ---------------- */
@@ -471,13 +473,15 @@ static void StartInvulnerable(float duration) {
         P.invulDuration = duration;
     }
 }
-static void DieFromHazard(void) {
+bool uo_hero_hazard_fx(int type); void uo_hero_hit_fx(int damage);
+static void DieFromHazard(int type) {      // 2 spikes, 3 acid, 5 a pit (nothing to show there)
     if (C->hazardDeath) return;
     SetState(AS_NO_INPUT); C->hazardDeath = true; ResetMotion(); ResetHardLandingTimer(); AffectedByGravity(false);
     anim_play(&P.anim, &A.knight, "Spike Death", true);
+    P.hidden = type == 5 || uo_hero_hazard_fx(type);
     game_hero_hazard_death();
 }
-static void StartRecoil(int side) {   // side: CS_LEFT = hit from the left
+static void StartRecoil(int side, int amount) {   // side: CS_LEFT = hit from the left
     if (C->recoiling) return;
     pd_set_bool("disablePause", true);      // HeroController.StartRecoil: no pausing during the hit freeze
     ResetMotion(); AffectedByGravity(false);
@@ -486,6 +490,7 @@ static void StartRecoil(int side) {   // side: CS_LEFT = hit from the left
     else { P.recoilVx = P.recoilVy = 0; }
     SetState(AS_NO_INPUT);
     C->recoilFrozen = true;
+    uo_hero_hit_fx(amount);
     StartInvulnerable(charm_invul_time(INVUL_TIME));
     P.freezeT = DAMAGE_FREEZE_DOWN + DAMAGE_FREEZE_WAIT + DAMAGE_FREEZE_UP;   // GameManager.FreezeMoment
     game_freeze(P.freezeT);
@@ -516,21 +521,21 @@ void hero_take_damage(float fromX, int amount, int hazardType) {
         // started inside the hit, and ran on through the recoil (and through Thorns of Agony, which gives control back)
         takingHit = true; uo_broadcast("HERO DAMAGED"); takingHit = false;
         if (P.health == 0) { C->dead = true; SetState(AS_NO_INPUT); ResetMotion(); game_hero_dead(); return; }
-        if (hazardType == 2 || hazardType == 3 || hazardType == 5) DieFromHazard();
-        else StartRecoil(side);
+        if (hazardType == 2 || hazardType == 3 || hazardType == 5) DieFromHazard(hazardType);
+        else StartRecoil(side, amount);
     } else {
         if (!C->invulnerable || C->hazardDeath) return;
         if (hazardType == 2 || hazardType == 3) {       // hazards still hurt through invulnerability
             P.health -= amount; if (P.health < 0) P.health = 0;
             sfx_play("hero_damage", 1.0f);
             if (P.health == 0) { C->dead = true; SetState(AS_NO_INPUT); ResetMotion(); game_hero_dead(); return; }
-            DieFromHazard();
+            DieFromHazard(hazardType);
         }
     }
 }
 void hero_hazard_respawn(float x, float y, bool facingRight) {
     SetState(AS_NO_INPUT);
-    ResetLook(); C->hazardDeath = false; C->onGround = true; C->hazardRespawning = true;
+    P.hidden = false; ResetLook(); C->hazardDeath = false; C->onGround = true; C->hazardRespawning = true;
     ResetMotion(); ResetHardLandingTimer(); ResetAttacks(); ResetInput(); C->recoiling = false;
     P.airDashed = false; P.doubleJumped = false;
     P.x = x; P.y = FindGroundPointY(x, y);
@@ -823,21 +828,24 @@ static void UpdateAnimation(void);
 // layered three or four copies, out of step with his feet: the echo and the lag.
 static int fsSlot = -1, fsKind;      // fsKind: FootstepSound (0 none, 1 walk, 2 run)
 static bool fsTouched;
+static const char *fsClip;
 void hero_footsteps_stop(void) { if (fsSlot >= 0) sfx_loop_stop(fsSlot); fsSlot = -1; fsKind = 0; }
-void hero_footsteps_end_frame(void) { if (!fsTouched) hero_footsteps_stop(); fsTouched = false; }   // a frame without the Knight's update (pause, menus): silent
+void hero_footsteps_end_frame(void) { if (!fsTouched) hero_footsteps_stop(); fsTouched = false; hfx_end_frame(); }   // a frame without the Knight's update (pause, menus): silent
 static void hero_footsteps_update(float dt) {
     fsTouched = true;
     int want = 0;
     if (P.state == AS_RUNNING && !C->dashing && !C->backDashing && !P.controlRelinquished && !C->dead) want = C->inWalkZone ? 1 : 2;
     else if (P.forceFootstep && C->onGround && fabsf(P.vx) > 0.1f) want = P.forceFootstep == 1 ? 1 : 2;     // ForceHeroFootstepSound (NPC walk-ups)
+    hfx_update(dt, want != 0);
     if (fsSoftLandT > 0) { fsSoftLandT -= dt; if (!fsKind) want = 0; }
-    if (want == fsKind && (want == 0 || sfx_loop_playing(fsSlot))) return;
+    const char *clip = want ? hfx_footsteps(want == 1) : NULL;        // by what the ground is made of
+    if (want == fsKind && (want == 0 || (clip == fsClip && sfx_loop_playing(fsSlot)))) return;
 #ifdef __HOST__
     if (getenv("HK_STEPTRACE")) fprintf(stderr, "[steps] %s -> %s (state %d x %.2f)\n", fsKind == 2 ? "run" : fsKind == 1 ? "walk" : "none", want == 2 ? "run" : want == 1 ? "walk" : "none", P.state, P.x);
 #endif
     hero_footsteps_stop();
     // volume: the game's footstep sources play at 1 and its jump at 0.5 (0.8 here); the clip itself is quiet
-    if (want) { fsSlot = sfx_loop_start(want == 1 ? "hero_walk_footsteps_stone" : "hero_run_footsteps_stone", 0.7f, 1.0f); if (fsSlot >= 0) fsKind = want; }
+    if (want) { fsClip = clip; fsSlot = sfx_loop_start(clip, 0.7f, 1.0f); if (fsSlot >= 0) fsKind = want; }
 }
 
 static void hero_update_(float dt, const HeroInput *in);
@@ -883,7 +891,7 @@ static void hero_update_(float dt, const HeroInput *in) {
         if (!P.nailCharged && P.nailChargeTimer >= P.nailChargeTime) {
             P.nailCharged = true;
             if (fxCharged) { uo_set_active(fxCharged, true); if (fxCharged->an.has) uo_anim_play_frame(fxCharged, 0); }
-            sfx_play("hero_nail_art_charge_complete", 1.0f); game_shake(0.1f);
+            sfx_play("hero_nail_art_charge_complete", 1.0f); game_cam_event("EnemyKillShake");
             C->nailCharging = true;
         }
         if (P.nailCharged && (P.nailChargeTimer < P.nailChargeTime || !C->nailCharging)) {
@@ -969,7 +977,7 @@ static void hero_update_(float dt, const HeroInput *in) {
     }
     if (P.attack_cooldown > 0) P.attack_cooldown -= dt;
     if (P.dashCooldownTimer > 0) P.dashCooldownTimer -= dt;
-    if (P.shadowDashTimer > 0) P.shadowDashTimer -= dt;
+    if (P.shadowDashTimer > 0 && (P.shadowDashTimer -= dt) <= 0) uo_flash(uo_hero(), "FlashShadowRecharge");
     if (!P.animWaitingToEnter && !P.animCtrlStopped) UpdateAnimation();
 }
 
@@ -1044,6 +1052,7 @@ static void OnCollisionExit(void) {
     if (P.touchingWallL && !CheckStillTouchingWall(CS_LEFT)) { C->touchingWall = false; P.touchingWallL = false; }
     if (P.touchingWallR && !CheckStillTouchingWall(CS_RIGHT)) { C->touchingWall = false; P.touchingWallR = false; }
     if (P.state == AS_NO_INPUT || C->recoiling || CheckTouchingGround()) return;
+    if (!C->jumping && C->onGround) hfx_left_ground();
     C->onGround = false;
     SetState(AS_AIRBORNE);
     if (C->wasOnGround) P.ledgeBufferSteps = LEDGE_BUFFER_STEPS;

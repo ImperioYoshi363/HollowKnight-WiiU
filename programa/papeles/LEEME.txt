@@ -1,4 +1,4 @@
-HOLLOW KNIGHT PARA WII U 1.0
+HOLLOW KNIGHT PARA WII U 1.2
 ============================
 
 Convierte tu copia de Hollow Knight de PC (Steam o GOG) en un juego para tu Wii U, a 720p. No trae nada del juego: todo sale
@@ -7,30 +7,69 @@ de tu copia y se queda en tu PC.
 Qué necesitas
 - Hollow Knight instalado en el PC, versión de Windows.
 - Windows 10 u 11 de 64 bits. Mejor con 16 GB de memoria o más.
-- Unos 25 GB libres en el disco mientras se crea; mejor en un SSD.
+- Unos 25 GB libres en el disco mientras se crea (31 con el instalable); mejor en un SSD.
 - Conexión a internet la primera vez (descarga unos 250 MB).
-- Una Wii U con Aroma y unos 6 GB libres en su tarjeta SD.
+- Una Wii U con Aroma, o con Tiramisu si eliges el instalable, y unos 6 GB libres en su tarjeta SD.
 No hay que instalar nada más: Python ya viene dentro, y AssetRipper y FFmpeg los descarga el programa.
+
+Los dos formatos
+- App en la tarjeta SD (.wuhb): se copia a la tarjeta y se juega desde ahí. Es lo más sencillo. Necesita Aroma.
+- Instalable (WUP): se instala en la consola o en su disco USB, y se abre desde el menú con Aroma y con Tiramisu. Necesita el
+  otp.bin de tu consola (más abajo) y unos 6 GB libres donde lo instales.
+Son el mismo juego y usan las mismas partidas, que siempre están en la tarjeta SD. Puedes hacer los dos: con el juego ya
+convertido, el segundo tarda cerca de un minuto.
 
 Cómo se usa
 1. Descomprime el .zip completo en una carpeta. El programa y la carpeta "motor" tienen que quedar juntos.
 2. Abre "Hollow Knight para Wii U.exe" y elige el idioma. No está firmado, así que Windows puede avisar de que no lo conoce:
    "Más información" y "Ejecutar de todas formas".
-3. Revisa que encontró tu juego y pulsa Crear. Tarda unas 2 horas en un PC de 6 núcleos con 16 GB de memoria,
+3. Revisa que encontró tu juego, elige el formato y pulsa Crear. Tarda unas 2 horas en un PC de 6 núcleos con 16 GB de memoria,
    y entre 4 y 6 (calculado) en uno de 4 núcleos con 8 GB. La ventana muestra lo que falta.
    Puedes detenerlo, cerrar la ventana o apagar el PC: la próxima vez sigue donde iba.
 4. Al terminar, pon en el PC la tarjeta SD de tu Wii U, elígela y pulsa Copiar a la SD. Cada archivo se vuelve a leer para
    comprobar que quedó bien. Si ya tenías el juego, tus partidas y ajustes no se tocan.
-5. Expulsa la tarjeta desde Windows, ponla en la Wii U y abre Hollow Knight desde el menú de la consola.
+5. Expulsa la tarjeta desde Windows y ponla en la Wii U. Con el .wuhb, abre Hollow Knight desde el menú de la consola.
+   Con el instalable, primero instálalo.
+
+Instalarlo en la consola (solo el instalable)
+- El programa lo copia a la tarjeta en install/HollowKnightWiiU. Instala esa carpeta:
+    Aroma:    NUSspli, "Install content". Si no ves la carpeta, X cambia entre la SD y el USB.
+    Tiramisu: WUP Installer GX2.
+- No apagues la consola ni saques la tarjeta mientras instala.
+- Cuando ya lo hayas abierto, puedes borrar de la tarjeta install/HollowKnightWiiU. Si antes usabas el .wuhb, también
+  wiiu/apps/HollowKnight/datos y hollowknight.wuhb.
+- No borres lo demás de wiiu/apps/HollowKnight: ahí están tus partidas (save1.dat...). Juega siempre con la tarjeta puesta.
+
+El otp.bin
+- Es un archivo con las llaves de tu propia consola; la Wii U solo instala lo que va cifrado con ellas. Lo saca la app Dumpling,
+  con la opción de los archivos para jugar en línea con Cemu, y lo deja en la tarjeta SD, en dumpling/Online Files.
+- Con la tarjeta puesta, el programa lo encuentra solo. Únicamente lo lee: no lo copia, no lo guarda y no lo envía.
+- No se lo pases a nadie, ni pidas el de otra persona. Tampoco compartas el instalable: lleva el juego entero.
+
+Si ya lo creaste con una versión anterior
+- No hay que convertirlo otra vez. Pon la tarjeta SD en el PC, abre este programa y pulsa Actualizar: cambia solo el programa de la
+  consola, en unos segundos, en la tarjeta y en el PC. Sirve aunque hayas borrado todo del PC. Tus partidas y ajustes no se tocan.
+- Para tener el instalable, elige ese formato y pulsa Crear el instalable: usa el juego que ya está en el PC y tarda cerca de un minuto.
+  Si lo borraste del PC, hay que convertirlo otra vez.
 
 Después
 - "Borrar lo temporal" libera el espacio de la conversión y conserva el juego terminado.
-- También puedes copiarlo a mano: en la carpeta de trabajo, "Hollow Knight Wii U" tiene la carpeta wiiu lista para la raíz de la SD.
+- También puedes copiarlo a mano: en la carpeta de trabajo, "Hollow Knight Wii U" tiene la carpeta wiiu lista para la raíz de la SD,
+  y "Hollow Knight Wii U (WUP)", la carpeta install.
+
+En la consola
+- Se juega con el GamePad o con un Wii U Pro Controller.
+- Mantén L para ver el mapa en la tele. Sin soltarlo, "-" cambia de vista y la palanca derecha mueve la de cerca.
+- Pulsa la palanca izquierda para intercambiar lo que muestran la tele y el GamePad.
+- La vibración se apaga en Opciones, en el menú del juego o en la pausa.
 
 Si algo falla
 - Vuelve a pulsar Continuar: a veces basta. Si falta memoria, cierra otros programas y elige la velocidad Tranquila.
 - "registro.txt", en la carpeta de trabajo, tiene los detalles.
 - Si AssetRipper no puede extraer el juego, usa en Steam "Verificar integridad de los archivos". Las copias con mods pueden fallar.
+- Error 199-9999 al instalar o abrir: faltan los parches de firma. En Aroma es 01_sigpatches.rpx, en
+  wiiu/environments/aroma/modules/setup de la tarjeta.
+- "Faltan los datos del juego": la consola no pudo leer la carpeta datos de la tarjeta (con el .wuhb).
 
 Proyecto de aficionados, sin relación con Team Cherry ni Nintendo. Hollow Knight es de Team Cherry: compra el juego.
 Software libre, GPL-3.0 o posterior. Está hecho sobre HK3DS, de silviognotti (github.com/silviognotti/HK3DS), que hizo posible todo

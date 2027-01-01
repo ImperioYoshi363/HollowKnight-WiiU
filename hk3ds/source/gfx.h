@@ -52,6 +52,7 @@ int  spr_named(const SpriteSet *s, const char *name);       // frame index or -1
 // draw a frame with its pivot at (x,y). sx<0 mirrors horizontally around the pivot.
 void spr_draw(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float alpha);
 void spr_draw_ex(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float alpha, float flash);
+void spr_draw_flash(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float alpha, const float rgb[3], float amount);   // washed in a colour
 void spr_draw_col(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float r, float g, float b, float alpha, float flash);
 // the sprite's shape filled with one colour (its alpha kept): the Knight's light added over objects (uo.c)
 void spr_draw_solid(const SpriteSet *s, int frame, float x, float y, float sx, float sy, float angleDeg, float r, float g, float b, float alpha);

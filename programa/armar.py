@@ -19,6 +19,7 @@ tarfile.open(fileobj=io.BytesIO(t)).extractall(f'{M}/hk3ds/tools/data', filter='
 for f in os.listdir(f'{H}/source'):
     if f.endswith(('.c', '.h')): copiar(f'{H}/source/{f}', f'{M}/hk3ds/source/{f}')
 for f in ('hornear.py', 'hojas.py', 'suave.py', 'videos.py', 'portada.py', 'bc3.c', 'bc3.dll'): copiar(f'{R}/herramientas/hd720/{f}', f'{M}/herramientas/hd720/{f}')
+for f in ('wup.py', 'wup_titulo.py', 'wup_ver.py'): copiar(f'{R}/herramientas/{f}', f'{M}/herramientas/wup/{f}')
 copiar(f'{R}/wiiu/hollowknight720.rpx', f'{M}/consola/hollowknight.rpx'); copiar(f"{os.environ.get('DEVKITPRO_WIN', 'C:/devkitPro')}/tools/bin/wuhbtool.exe", f'{M}/consola/wuhbtool.exe')
 if not solo:
     P = os.path.dirname(os.path.realpath(sys._base_executable)); V = f'{R}/herramientas/venv/Lib/site-packages'; D = f'{M}/python'

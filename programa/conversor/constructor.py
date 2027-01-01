@@ -2,8 +2,11 @@
 """Hace Hollow Knight para Wii U con la copia del juego de quien lo usa. La ventana (ventana/App.cs) lo maneja y lee sus avisos.
 
   constructor.py buscar                                     donde esta el juego, donde trabajar y cuantas salas a la vez
-  constructor.py crear --juego DIR --trabajo DIR [--a-la-vez N] [--salas LISTA]
-  constructor.py sd --trabajo DIR --unidad I:\\              lo copia a la SD (partidas y ajustes no se tocan) y lo relee
+  constructor.py crear --juego DIR --trabajo DIR [--formato wup --otp otp.bin] [--a-la-vez N] [--salas LISTA]
+                                                            con --formato wup hace ademas el instalable; si el juego ya esta hecho, solo eso
+  constructor.py actualizar [--trabajo DIR] [--unidad I:\\] [--juego DIR]     pone el programa de la consola de esta version en un juego ya
+                                                            hecho, en el PC y en la SD, sin convertir nada (las partidas no se tocan)
+  constructor.py sd --trabajo DIR --unidad I:\\ [--formato wup]     lo copia a la SD (partidas y ajustes no se tocan) y lo relee
   constructor.py limpiar --trabajo DIR                      borra lo intermedio y deja el juego terminado
 
 Cada aviso es una linea JSON en la salida. Todo lo que hace queda en <trabajo>/registro.txt. Si se corta (o se cierra la
@@ -14,7 +17,7 @@ for v in ('PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP'): os.environ.pop(v, None)
 os.environ['PYTHONNOUSERSITE'] = '1'; os.environ['PYTHONUTF8'] = '1'
 import site
 sys.path[:] = [p for p in sys.path if p != site.getusersitepackages()]      # nada de lo que haya instalado en Windows
-import json, time, shutil, struct, threading, subprocess, hashlib, zipfile, zlib, re, ctypes, traceback, urllib.request
+import json, time, shutil, struct, gzip, io, threading, subprocess, hashlib, zipfile, zlib, re, ctypes, traceback, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = False
 AQUI = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
@@ -24,10 +27,10 @@ AR_URL = f'https://github.com/AssetRipper/AssetRipper/releases/download/{AR_VERS
 AR_SHA = '58bb4c6a78507d77ea115db236ae7286b097979fba7f77aa247c16a471499fff'       # de AssetRipper.GUI.Free.exe
 FF_URLS = ('https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
            'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip')
-HACEN_FALTA_GB = 25
+HACEN_FALTA_GB, INSTALABLE_GB = 25, 6       # lo segundo, ademas, si se hace el instalable
 # lo que pesa cada paso en el total: segundos en el PC donde se hizo (Ryzen 5 5600X, 7 a la vez); juego y videos van a la vez que decorados
 PASOS = [('herramientas', 60), ('extraer', 560), ('indices', 380), ('objetos', 900), ('salas', 400), ('empacar', 700),
-         ('juego', 300), ('decorados', 1560), ('dibujos', 240), ('videos', 100), ('final', 30)]
+         ('juego', 300), ('decorados', 1560), ('dibujos', 240), ('videos', 100), ('final', 30)]       # y ('instalable', 60), si se pide
 k32 = ctypes.windll.kernel32
 
 
@@ -47,7 +50,7 @@ def anotar(*a):
 
 class Marcha:
     """cuanto va de todo y cuanto falta: cada paso cuenta segun lo que tardo en el PC de pruebas, y el ritmo sale de lo ya hecho"""
-    def __init__(self): self.f = {p: 0.0 for p, _ in PASOS}; self.antes = {p: 0.0 for p, _ in PASOS}; self.t0 = time.time(); self.ult = 0; self.kk = None; self.vivos = {}
+    def __init__(self): self.f = {p: 0.0 for p, _ in PASOS}; self.antes = {p: 0.0 for p, _ in PASOS}; self.t0 = time.time(); self.ult = 0; self.vivos = {}; avisar(ev='pasos', pasos=[p for p, _ in PASOS])
     def ya(self, p): self.f[p] = self.antes[p] = 1.0; avisar(ev='paso', paso=p, estado='listo', antes=True); self.total(True)
     def empieza(self, p, desde=0.0):
         self.antes[p] = self.f[p] = desde; self.vivos[p] = time.time(); anotar(f'== {p}'); avisar(ev='paso', paso=p, estado='empieza')
@@ -60,7 +63,7 @@ class Marcha:
         if not ya and t - self.ult < 1: return
         self.ult = t; T = sum(w for _, w in PASOS); h = sum(w * self.f[p] for p, w in PASOS); n = sum(w * (self.f[p] - self.antes[p]) for p, w in PASOS)
         falta = None
-        if n > 90: falta = round((T - h) * (t - self.t0) / n)
+        if n > min(90, .1 * T): falta = round((T - h) * (t - self.t0) / n)
         avisar(ev='total', p=round(h / T, 4), falta=falta)
 M = None
 
@@ -367,16 +370,78 @@ def de_steam(nombre):
         if os.path.isfile(q): return q
 
 
-def hacer_wuhb(juego, sal):
+def portada(juego, t):
+    """icon.png, splash_tv.png y splash_drc.png con el arte de la copia de quien lo usa"""
     import hk3ds_setup as S
-    t = f'{TR}/work/portada'; borrar(t); os.makedirs(t); exe = f'{os.path.dirname(S.data_folder(juego))}/hollow_knight.exe'; m = f'{t}/mascara.png'
+    exe = f'{os.path.dirname(S.data_folder(juego))}/hollow_knight.exe'; m = f'{t}/mascara.png'
     anotar('  icono:', icono_de(exe, m)); hero, logo = de_steam('library_hero.jpg'), de_steam('logo.png'); propio = f'{TR}/hkdata/hs/Texture2D/vheart_title.png'
     anotar('  portada:', hero, logo or propio)
     subprocess.run([sys.executable, f'{AQUI}/herramientas/hd720/portada.py', m, hero or '-', logo or propio, t], check=True, capture_output=True, creationflags=0x08000000)
+
+
+def dentro_wuhb(p):
+    """los archivos de un .wuhb (un romfs con otra firma; los numeros, al reves que en el PC)"""
+    b = open(p, 'rb').read()
+    if b[:4] != b'WUHB': raise ValueError('no es un .wuhb')
+    o, n, datos = struct.unpack_from('>3Q', b, 56); q = o; F = {}
+    while q < o + n:
+        _, _, a, z, _, l = struct.unpack_from('>IIQQII', b, q); f = b[q + 32:q + 32 + l].decode(); d = b[datos + a:datos + a + z]; q += 32 + (l + 3 & ~3)
+        if len(d) != z: raise ValueError('.wuhb cortado')
+        F[f] = d
+    return F
+
+
+def portada_de(F, t):
+    """las mismas tres imagenes, de un .wuhb que ya las tiene: no hace falta ni el juego"""
+    from PIL import Image
+    for f, s, tam in (('iconTex', 'icon', (128, 128)), ('bootTvTex', 'splash_tv', (1280, 720)), ('bootDrcTex', 'splash_drc', (854, 480))):
+        d = F.get(f'{f}.tga.gz'); d = gzip.decompress(d) if d is not None else F.get(f'{f}.tga')
+        if d is None: raise ValueError(f'falta {f}')
+        im = Image.open(io.BytesIO(d), formats=['TGA']); im.load()
+        if im.size != tam: raise ValueError(f'{f}: {im.size}')
+        im.save(f'{t}/{s}.png')
+
+
+def montar_wuhb(t, sal):
     shutil.copyfile(f'{AQUI}/consola/hollowknight.rpx', f'{t}/j.rpx')          # wuhbtool solo entiende rutas sin acentos: trabaja en su carpeta
     r = subprocess.run([f'{AQUI}/consola/wuhbtool.exe', 'j.rpx', 'j.wuhb', '--name=Hollow Knight', '--short-name=Hollow Knight', '--author=HK3DS', '--icon=icon.png', '--tv-image=splash_tv.png', '--drc-image=splash_drc.png'], cwd=t, capture_output=True, text=True, creationflags=0x08000000)
     if r.returncode or not os.path.isfile(f'{t}/j.wuhb'): raise Fallo('final', 'wuhbtool: ' + r.stdout[-300:] + r.stderr[-300:])
+    if dentro_wuhb(f'{t}/j.wuhb').get('root.rpx') != open(f'{t}/j.rpx', 'rb').read(): raise Fallo('final', 'el .wuhb no quedo bien')
     os.replace(f'{t}/j.wuhb', sal)
+
+
+def hacer_wuhb(juego, sal):
+    t = f'{TR}/work/portada'; borrar(t); os.makedirs(t); portada(juego, t); montar_wuhb(t, sal)
+    try: pelicula(f'{t}/mascara.png')              # solo la usa el instalable: guardada, se puede hacer despues de borrar lo temporal
+    except (OSError, subprocess.SubprocessError) as e: anotar('  sin la pelicula de arranque:', e)
+
+
+def poner_al_dia(C, juego=None, sd=False):
+    """Cambia solo el programa de la consola de un juego ya hecho (en el PC o en la SD), aunque se haya borrado lo demas. Las imagenes del menu
+    se sacan del .wuhb que ya tiene; si no se puede, se hacen otra vez con el juego. True si hizo falta.
+    Si algun dia sube CONVERSOR, esto no basta: habra que mirar tambien con cual se hicieron los datos."""
+    w = f'{C}/hollowknight.wuhb'; roto = (OSError, ValueError, EOFError, zlib.error, struct.error); F = {}
+    try: F = dentro_wuhb(w)
+    except roto as e: anotar('  no se pudo leer', w, e)
+    if F.get('root.rpx') == open(f'{AQUI}/consola/hollowknight.rpx', 'rb').read(): return False
+    with tempfile.TemporaryDirectory(dir=f'{TR}/work' if TR else None, ignore_cleanup_errors=True) as t:
+        try: portada_de(F, t)
+        except roto as e:
+            anotar('  sin las imagenes de antes:', e)
+            if not juego: raise Fallo('final', f'no se pudieron leer las imagenes de {w}')
+            if f'{AQUI}/hk3ds/tools' not in sys.path: sys.path.insert(0, f'{AQUI}/hk3ds/tools')
+            import hk3ds_setup as S
+            if not S.data_folder(juego): raise Fallo('juego', juego)
+            portada(juego, t)
+        montar_wuhb(t, f'{t}/n.wuhb'); b = open(f'{t}/n.wuhb', 'rb').read()
+    with open(w + '.nuevo', 'wb', buffering=0) as y: y.write(b); os.fsync(y.fileno())
+    f = Directo((w + '.nuevo').replace('/', '\\')) if sd else open(w + '.nuevo', 'rb')       # de la tarjeta, no de la memoria de Windows
+    try:
+        v = b''
+        while x := (f.leer() if sd else f.read()): v += x
+    finally: f.cerrar() if sd else f.close()
+    if v != b: os.remove(w + '.nuevo'); raise Fallo('sd_mala' if sd else 'final', w)
+    os.replace(w + '.nuevo', w); anotar('  programa de la consola actualizado:', w); return True
 
 
 def mascaras(log):
@@ -384,6 +449,70 @@ def mascaras(log):
     no existe: se repite, ya empacados los objetos, en las salas que tienen alguna de esas (lineas E)"""
     RR = f'{B.R}/rooms'; L = [r for r in B.rooms_list() if os.path.isfile(f'{RR}/{r}.msk') and '\nE ' in open(f'{RR}/{r}.msk', encoding='utf-8').read()]
     return all(B.py(log, 'masks.py', RR, r) and (not os.path.isfile(f'{RR}/{r}_msk.spr') or B.py(log, 'zwrap.py', f'{RR}/{r}_msk.spr')) for r in L)
+
+
+# ---------------------------------------------------------------- el instalable (WUP): el mismo juego, como un titulo que se instala en la consola
+def con_wup():
+    p = f'{AQUI}/herramientas/wup'
+    if p not in sys.path: sys.path.insert(0, p)
+    import wup, wup_titulo, wup_ver; return wup, wup_titulo, wup_ver
+
+
+def llave(otp):
+    """la clave comun, del otp.bin de la consola de quien lo usa. Se queda en memoria: ni se apunta, ni se copia, ni sale del PC"""
+    W = con_wup()[0]
+    try: return W.llave(otp or '')
+    except OSError as e: raise Fallo('otp_falta', str(e))
+    except W.Error as e: raise Fallo('otp_mal', str(e))
+
+
+def carpeta_wup(): return f'{TR}/Hollow Knight Wii U (WUP)/install/HollowKnightWiiU'
+def sha1(p): return hashlib.sha1(open(p, 'rb').read()).hexdigest()
+
+
+def pelicula(mascara):
+    """bootMovie.h264, con la mascara del juego"""
+    from PIL import Image
+    p = f'{TR}/portada/bootMovie.h264'; os.makedirs(f'{TR}/portada', exist_ok=True); con_wup()[1].pelicula(Image.open(mascara), p + '.tmp', f'{ffmpeg()}/ffmpeg.exe'); os.replace(p + '.tmp', p)
+
+
+def wup_al_dia():
+    """si el instalable que hay lleva este programa y estos datos, y esta entero"""
+    try:
+        j = json.load(open(f'{TR}/instalable.json')); C = carpeta_wup(); F = j['archivos']
+        return 'title.tmd' in F and j['rpx'] == sha1(f'{AQUI}/consola/hollowknight.rpx') and j['datos'] == sha1(f'{carpeta_juego()}/datos/datos.idx') and all(os.path.getsize(f'{C}/{f}') == z for f, z in F.items())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return False
+
+
+def sin_instalable(): borrar(f'{TR}/instalable.json'); borrar(carpeta_wup())
+
+
+def hacer_instalable(comun):
+    """del juego ya terminado: el titulo (programa, imagenes y paquetes), cifrado, y otra vez leido y comparado con lo que se metio"""
+    W, T, V = con_wup(); C = carpeta_juego(); D = f'{C}/datos'; t = f'{TR}/work/instalable'; rpx = f'{AQUI}/consola/hollowknight.rpx'; sin_instalable(); borrar(t); os.makedirs(f'{t}/imagenes')
+    hace = sum(os.path.getsize(f'{D}/{f}') for f in os.listdir(D)) * 1.02 + 50e6
+    if libre(TR) < hace: raise Fallo('disco', f'hacen falta {gb(hace):.1f} GB y hay {gb(libre(TR)):.1f}')
+    portada_de(dentro_wuhb(f'{C}/hollowknight.wuhb'), f'{t}/imagenes'); shutil.copyfile(f'{TR}/portada/bootMovie.h264', f'{t}/imagenes/bootMovie.h264'); T.armar(rpx, f'{t}/imagenes', f'{t}/titulo')
+    try: W.empaquetar(f'{t}/titulo', f'{t}/paquete', comun, D, lambda x: M.va('instalable', .02 + .66 * x), lambda s: anotar('  ' + s)); mal = V.revisar(f'{t}/paquete', comun, f'{t}/titulo', D, lambda x: M.va('instalable', .68 + .32 * x), lambda s: anotar('  ' + s))
+    except W.Error as e: mal = [str(e)]
+    if mal: raise Fallo('paso', '\n'.join(mal[:12]), paso='instalable')
+    os.makedirs(os.path.dirname(carpeta_wup()), exist_ok=True); os.replace(f'{t}/paquete', carpeta_wup()); F = {f: os.path.getsize(f'{carpeta_wup()}/{f}') for f in os.listdir(carpeta_wup())}
+    with open(f'{TR}/instalable.json', 'w') as f: json.dump({'rpx': sha1(rpx), 'datos': sha1(f'{D}/datos.idx'), 'archivos': F}, f)
+    borrar(t)
+
+
+def solo_instalable(juego, comun):
+    """el juego ya esta hecho: un minuto"""
+    global M
+    if wup_al_dia(): return
+    import hk3ds_setup as S
+    falta = not os.path.isfile(f'{TR}/portada/bootMovie.h264'); baja = falta and not sirve_ffmpeg(f'{TR}/herramientas/ffmpeg/bin')
+    if falta and not S.data_folder(juego): raise Fallo('juego', juego)
+    PASOS[:] = [('herramientas', 60)] * baja + [('instalable', 60)]; M = Marcha()
+    if baja: M.empieza('herramientas'); ffmpeg(); M.listo('herramientas')
+    M.empieza('instalable')
+    if falta: m = f'{TR}/work/mascara.png'; icono_de(f'{os.path.dirname(S.data_folder(juego))}/hollow_knight.exe', m); pelicula(m); os.remove(m)
+    hacer_instalable(comun); M.listo('instalable')
 
 
 # ---------------------------------------------------------------- juntarlo todo
@@ -438,7 +567,17 @@ def terminar(juego, completo):
     F, hd = fuentes(completo); C = carpeta_juego(); nuevo = f'{TR}/work/paquetes'
     n, tot, k = empaquetar(F, nuevo, lambda x: M.va('final', .9 * x)); anotar(f'  {n} archivos ({hd} a 720p), {tot / 1e6:.0f} MB en {k} paquetes')
     os.makedirs(C, exist_ok=True); hacer_wuhb(juego, f'{TR}/work/hollowknight.wuhb'); borrar(f'{C}/datos'); os.replace(nuevo, f'{C}/datos'); os.replace(f'{TR}/work/hollowknight.wuhb', f'{C}/hollowknight.wuhb')
-    json.dump({'conversor': CONVERSOR, 'archivos': n, 'bytes': tot, 'fecha': time.strftime('%Y-%m-%d %H:%M')}, open(f'{TR}/terminado.json', 'w'))
+    sin_instalable(); json.dump({'conversor': CONVERSOR, 'archivos': n, 'bytes': tot, 'fecha': time.strftime('%Y-%m-%d %H:%M'), 'juego': firma(juego)}, open(f'{TR}/terminado.json', 'w'))
+
+
+def terminado():
+    """lo que dice terminado.json, si es el juego completo, los paquetes estan enteros y la conversion de esta version daria lo mismo"""
+    d = f'{carpeta_juego()}/datos'
+    try:
+        j = json.load(open(f'{TR}/terminado.json')); b = open(f'{d}/datos.idx', 'rb').read(); g, n, _ = struct.unpack_from('>4sII', b); fin = {}
+        for k in range(n): _, q, a, z = struct.unpack_from('>4I', b, 12 + 16 * k); fin[q] = max(fin.get(q, 0), a + z)
+        return j if g == b'HKP1' and j.get('conversor') == CONVERSOR and j.get('archivos', 0) >= 6000 and all(os.path.getsize(f'{d}/d{q:03d}.pak') == z for q, z in fin.items()) else None
+    except (OSError, ValueError, AttributeError, struct.error): return None
 
 
 # ---------------------------------------------------------------- crear
@@ -478,10 +617,16 @@ def cambiar_programa(e, mia, ec):
     apuntar({'marca': mia, 'conversor': CONVERSOR}); borrar(G)
 
 
-def crear(juego, trabajo, n, salas):
+def crear(juego, trabajo, n, salas, formato=None, otp=None):
     """con copia propia de los programas en la carpeta de trabajo: build_objs.py escribe en la suya (tools/data/uoroots)"""
     global M, N, AQUI, HD
-    abrir(trabajo); suave(); anotar(f'\n==== {time.strftime("%Y-%m-%d %H:%M")}  conversor {CONVERSOR}, juego {juego}, Windows {sys.getwindowsversion()[:3]}, {os.cpu_count()} hilos, {gb(memoria()[0]):.0f} GB de memoria, {gb(libre(TR)):.0f} GB libres')
+    wup = formato == 'wup'; abrir(trabajo); suave(); anotar(f'\n==== {time.strftime("%Y-%m-%d %H:%M")}  conversor {CONVERSOR}, juego {juego}, Windows {sys.getwindowsversion()[:3]}, {os.cpu_count()} hilos, {gb(memoria()[0]):.0f} GB de memoria, {gb(libre(TR)):.0f} GB libres' + ', instalable' * wup); comun = llave(otp) if wup else None      # ahora, no dentro de dos horas
+    if not salas and (j := terminado()):         # ya esta hecho con este mismo juego: como mucho, falta el programa nuevo de la consola
+        sys.path.insert(0, f'{AQUI}/hk3ds/tools')
+        if not firma(juego) or j.get('juego', firma(juego)) == firma(juego):
+            t0 = time.time(); poner_al_dia(carpeta_juego(), juego)
+            if wup: solo_instalable(juego, comun)
+            avisar(ev='terminado', carpeta=carpeta_wup() if wup else carpeta_juego(), seg=round(time.time() - t0)); return
     ec = f'{TR}/work/programa.json'; mia = marca_programa()
     try: e = json.load(open(ec, encoding='utf-8'))
     except (OSError, ValueError): e = {}
@@ -490,8 +635,9 @@ def crear(juego, trabajo, n, salas):
     AQUI = P; HD = f'{AQUI}/herramientas/hd720'; sys.path.insert(0, f'{AQUI}/hk3ds/tools')
     import hk3ds_setup as S
     if not S.data_folder(juego): raise Fallo('juego', juego)
+    if wup: PASOS.append(('instalable', 60))
     M = Marcha(); N = n or cuantas(); anotar(f'  {N} salas a la vez'); ya = extraido(juego)
-    if not os.path.isfile(f'{TR}/terminado.json') and not ya and libre(TR) < HACEN_FALTA_GB * 1e9: avisar(ev='poco_espacio', libre=round(gb(libre(TR)), 1), hacen=HACEN_FALTA_GB)
+    if not os.path.isfile(f'{TR}/terminado.json') and not ya and libre(TR) < (HACEN_FALTA_GB + INSTALABLE_GB * wup) * 1e9: avisar(ev='poco_espacio', libre=round(gb(libre(TR)), 1), hacen=HACEN_FALTA_GB + INSTALABLE_GB * wup)
     M.empieza('herramientas'); exe = None if ya else asset_ripper(); ff = ffmpeg(); M.listo('herramientas')
     os.environ['PATH'] = ff.replace('/', '\\') + os.pathsep + os.environ['PATH']; os.environ['HK_FFMPEG'] = ff
     if ya: M.ya('extraer')
@@ -526,8 +672,12 @@ def crear(juego, trabajo, n, salas):
         if mal: raise mal[0]
         paso('dibujos', ('hojas_gfx', dibujos_gfx), ('hojas_salas', dibujos_salas))
         M.empieza('final'); terminar(juego, not salas); M.listo('final')
+        if wup:
+            M.empieza('instalable')
+            if not os.path.isfile(f'{TR}/portada/bootMovie.h264'): pelicula(f'{TR}/work/portada/mascara.png')
+            hacer_instalable(comun); M.listo('instalable')
     finally: B.close_workers()
-    anotar(f'TERMINADO en {time.time() - M.t0:.0f} s'); avisar(ev='terminado', carpeta=carpeta_juego(), seg=round(time.time() - M.t0))
+    anotar(f'TERMINADO en {time.time() - M.t0:.0f} s'); avisar(ev='terminado', carpeta=carpeta_wup() if wup else carpeta_juego(), seg=round(time.time() - M.t0))
 
 
 # ---------------------------------------------------------------- la SD
@@ -546,13 +696,28 @@ class Directo:
     def cerrar(s): k32.CloseHandle(s.h); k32.VirtualFree(s.b, 0, 0x8000)
 
 
-def a_sd(trabajo, unidad):
-    abrir(trabajo); suave(); C = carpeta_juego()
-    if not os.path.isfile(f'{TR}/terminado.json') or not os.path.isfile(f'{C}/datos/datos.idx'): raise Fallo('sin_terminar')
-    raiz = os.path.abspath(unidad).replace('\\', '/').rstrip('/'); A = f'{raiz}/wiiu/apps/HollowKnight'
+def actualizar(trabajo, unidad, juego):
+    pc = False; A = f"{os.path.abspath(unidad).replace(chr(92), '/').rstrip('/')}/wiiu/apps/HollowKnight" if unidad else None; n = []
+    if trabajo and os.path.isfile(f'{trabajo}/terminado.json'): abrir(trabajo); anotar(f'\n==== {time.strftime("%Y-%m-%d %H:%M")}  actualizar'); pc = os.path.isfile(f'{carpeta_juego()}/datos/datos.idx')
+    if not pc and not A: raise Fallo('sin_terminar')
+    if pc and poner_al_dia(carpeta_juego(), juego): n.append('pc')
+    if A:
+        if not os.path.isfile(f'{A}/datos/datos.idx'): raise Fallo('sin_sd', unidad)
+        try: poner_al_dia(A, juego, True) and n.append('sd')
+        except OSError as e: anotar(traceback.format_exc()); raise Fallo('sd_error', str(e))
+    avisar(ev='actualizado', cambio=n)
+
+
+def a_sd(trabajo, unidad, formato=None):
+    abrir(trabajo); suave(); wup = formato == 'wup'; C = carpeta_wup() if wup else carpeta_juego()
+    # el indice de lo que se copia va siempre al final: sin el, lo que quede a medias no parece entero
+    sub, indice, mios = ('', 'title.tmd', r'[0-9a-f]{8}\.(app|h3)(\.nuevo)?|title\.(tmd|tik|cert)\.nuevo') if wup else ('datos/', 'datos/datos.idx', r'd\d{3}\.pak(\.nuevo)?|datos\.idx\.nuevo')
+    if not os.path.isfile(f'{TR}/terminado.json') or not os.path.isfile(f'{C}/{indice}'): raise Fallo('sin_terminar')
+    raiz = os.path.abspath(unidad).replace('\\', '/').rstrip('/'); A = f'{raiz}/install/HollowKnightWiiU' if wup else f'{raiz}/wiiu/apps/HollowKnight'
     if not os.path.isdir(raiz + '/'): raise Fallo('sin_sd', unidad)
     anotar(f'\n==== {time.strftime("%Y-%m-%d %H:%M")}  a la SD: {A}')
-    F = {f'datos/{f}': os.path.getsize(f'{C}/datos/{f}') for f in sorted(os.listdir(f'{C}/datos')) if f != 'datos.idx'}; F['hollowknight.wuhb'] = os.path.getsize(f'{C}/hollowknight.wuhb'); F['datos/datos.idx'] = os.path.getsize(f'{C}/datos/datos.idx')
+    if not wup: poner_al_dia(C)
+    F = [sub + f for f in sorted(os.listdir(f'{C}/{sub}')) if sub + f != indice] + ['hollowknight.wuhb'] * (not wup) + [indice]; F = {f: os.path.getsize(f'{C}/{f}') for f in F}
     tam = lambda p: os.path.getsize(p) if os.path.isfile(p) else 0
     def huella(p, directo, paso):
         h = hashlib.blake2b(); f = Directo(p.replace('/', '\\')) if directo else open(p, 'rb', buffering=0)
@@ -561,13 +726,13 @@ def a_sd(trabajo, unidad):
         finally: f.cerrar() if directo else f.close()
         return h.digest()
     try:
-        os.makedirs(f'{A}/datos', exist_ok=True)
+        os.makedirs(f'{A}/{sub}', exist_ok=True)
         # lo de una version anterior que ya no hace falta (solo paquetes de este programa) y lo que quedo a medias
-        for f in os.listdir(f'{A}/datos'):
-            if re.fullmatch(r'd\d{3}\.pak(\.nuevo)?|datos\.idx\.nuevo', f) and f'datos/{f}' not in F: os.remove(f'{A}/datos/{f}')
+        for f in os.listdir(f'{A}/{sub}'):
+            if re.fullmatch(mios, f, re.I) and sub + f not in F: os.remove(f'{A}/{sub}{f}')
         # si el indice es el mismo (o falta, porque se corto la copia), lo que ya esta bien no se copia otra vez; si es otro, va todo
         def lee(p): return open(p, 'rb').read() if os.path.isfile(p) else None
-        otro = lee(f'{A}/datos/datos.idx') not in (None, lee(f'{C}/datos/datos.idx')); mira = [f for f in F if not otro and tam(f'{A}/{f}') == F[f]]; iguales = set(); TT = 2 * sum(F[f] for f in mira); vv = [0, 0.0, time.time()]
+        otro = lee(f'{A}/{indice}') not in (None, lee(f'{C}/{indice}')); mira = [f for f in F if not otro and tam(f'{A}/{f}') == F[f]]; iguales = set(); TT = 2 * sum(F[f] for f in mira); vv = [0, 0.0, time.time()]
         def mirando(n):
             vv[0] += n; t = time.time()
             if t - vv[1] > .3: vv[1] = t; avisar(ev='copia', que='comparar', p=round(vv[0] / TT, 4), falta=round((TT - vv[0]) * (t - vv[2]) / vv[0]))
@@ -575,8 +740,7 @@ def a_sd(trabajo, unidad):
             if huella(f'{A}/{f}', True, mirando) == huella(f'{C}/{f}', False, mirando): iguales.add(f)
         L = [f for f in F if f not in iguales]; tot = sum(F[f] for f in L); hay = shutil.disk_usage(raiz + '/').free + sum(tam(f'{A}/{f}') for f in L)
         if hay < tot + 20e6: raise Fallo('sd_llena', '', hacen=round(gb(tot), 1), hay=round(gb(hay), 1))
-        if any(f.endswith('.pak') for f in L) and os.path.isfile(f'{A}/datos/datos.idx'): os.remove(f'{A}/datos/datos.idx'); L = [f for f in L if f != 'datos/datos.idx'] + ['datos/datos.idx']     # el indice, siempre al final: sin el, lo que quede a medias no parece un juego entero
-        if 'datos/datos.idx' in L: tot = sum(F[f] for f in L)
+        if any(f.endswith(('.pak', '.app', '.h3')) for f in L) and os.path.isfile(f'{A}/{indice}'): os.remove(f'{A}/{indice}'); L = [f for f in L if f != indice] + [indice]; tot = sum(F[f] for f in L)
         van = [0]; t0 = u = time.time()
         def paso(n):
             nonlocal u
@@ -592,7 +756,7 @@ def a_sd(trabajo, unidad):
             os.replace(d + '.nuevo', d)
     except OSError as e:
         anotar(traceback.format_exc()); raise Fallo('sd_error', str(e))
-    otros = [f for f in os.listdir(A) if f not in ('datos', 'hollowknight.wuhb')]
+    otros = [f for f in os.listdir(A) if f != 'datos' and f not in F]
     anotar(f'  {len(L)} archivos, {tot / 1e6:.0f} MB copiados y releidos en {time.time() - t0:.0f} s; ya estaban {len(iguales)}; sin tocar: {", ".join(otros) or "nada"}'); avisar(ev='copiado', mb=round(tot / 1e6), seg=round(time.time() - t0), sin_tocar=len(otros))
 
 
@@ -616,14 +780,15 @@ def es_ssd(raiz):
 def buscar():
     sys.path.insert(0, f'{AQUI}/hk3ds/tools')
     import hk3ds_setup as S
-    d = sorted(S.fixed_drives(), key=lambda x: (-(x[1] > (HACEN_FALTA_GB + 15) * 1e9 and es_ssd(x[0])), -x[1]));  avisar(ev='buscar', juegos=[{'de': a, 'ruta': os.path.abspath(b)} for a, b in S.find_game()], trabajo=os.path.join(d[0][0] if d else 'C:\\', 'HollowKnightWiiU'), hacen=HACEN_FALTA_GB, a_la_vez=cuantas(), hilos=os.cpu_count())
+    d = sorted(S.fixed_drives(), key=lambda x: (-(x[1] > (HACEN_FALTA_GB + 15) * 1e9 and es_ssd(x[0])), -x[1]));  avisar(ev='buscar', juegos=[{'de': a, 'ruta': os.path.abspath(b)} for a, b in S.find_game()], trabajo=os.path.join(d[0][0] if d else 'C:\\', 'HollowKnightWiiU'), hacen=HACEN_FALTA_GB, instalable=INSTALABLE_GB, a_la_vez=cuantas(), hilos=os.cpu_count())
 
 
 def main(a):
     o = {a[i][2:]: a[i + 1] for i in range(1, len(a) - 1, 2)}
     if a[0] == 'buscar': buscar()
-    elif a[0] == 'crear': crear(o['juego'], o['trabajo'], int(o.get('a-la-vez', 0)), o.get('salas'))
-    elif a[0] == 'sd': a_sd(o['trabajo'], o['unidad'])
+    elif a[0] == 'crear': crear(o['juego'], o['trabajo'], int(o.get('a-la-vez', 0)), o.get('salas'), o.get('formato'), o.get('otp'))
+    elif a[0] == 'actualizar': actualizar(o.get('trabajo'), o.get('unidad'), o.get('juego'))
+    elif a[0] == 'sd': a_sd(o['trabajo'], o['unidad'], o.get('formato'))
     elif a[0] == 'limpiar': limpiar(o['trabajo'])
     else: raise SystemExit(__doc__)
 

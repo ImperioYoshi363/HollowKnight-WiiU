@@ -72,6 +72,7 @@ typedef enum {
     C_RUINSLIFT, C_LIFTCHAIN, C_DREAMPLAT, C_TRIGGERENTER, C_COLLENTER, C_PUSHRUBBLE, C_GRUBBG, C_TOUCHSHAKE, C_DMGTICKER, C_EXTRADMG,
     C_SPRANIM, C_SPINSELF, C_SPINSIMPLE, C_SETZ, C_SETZRAND, C_RANDROT, C_RANDROTRANGE, C_RANDSCALE, C_DEACTDELAY, C_DISABLETIME,
     C_SNAPGROUND, C_SOULORB, C_SCUTTLER, C_EVENTREG, C_VINEPLAT, C_VINECUT, C_STEEPSLOPE, C_KILLLISTENER, C_DREAMPLANT, C_DREAMORB, C_DREAMREACT, C_INFECTEDFX, C_UNINFFX, C_SPRFADE, C_CENTIPEDE, C_CENTISECTION, C_BOSSSCENE, C_BOSSSEQDOOR, C_SPATTER, C_COLORFADER, C_ACTIONICON, C_WAVE, C_PSRECYCLE, C_SENDONENABLE, C_SPAWNJAR, C_SPELLORB,
+    C_HEROFX, C_KEEPSCALE, C_DEBRIS, C_ENVIRO,   // herofx.c: the dust of the Knight's moves, and what the ground is made of
     C_PS,                        // a particle system (particles.c)
     C_COUNT
 } CompType;
@@ -96,7 +97,7 @@ struct UObj {
     URb rb;
     UAnim an;
     bool mr, mrSet;                // MeshRenderer enabled (mrSet: the object has one)
-    float tintR, tintG, tintB, tintA, flash;   // tk2dSprite color / hit flash
+    float tintR, tintG, tintB, tintA, flash, flashT; unsigned char flashK;   // tk2dSprite color / SpriteFlash: seconds left, seconds run and which one (flash.c)
     UComp *comp; int ncomp;
     Fsm **fsm; int nfsm;
     signed char tdk;             // 0 unknown, 1/2: no FSM / an FSM listens for TAKE DAMAGE (nail hits)
@@ -165,6 +166,9 @@ void uo_set_text(UObj *o, const char *text);
 
 // objects
 void uo_world(UObj *o);                         // refresh world transform
+bool uo_flash(UObj *o, const char *fn);              // flash.c: a SpriteFlash method by name
+void uo_flash_update(UObj *o, float dt);
+float uo_flash_now(const UObj *o, float col[3]);
 float uo_wx(UObj *o); float uo_wy(UObj *o); float uo_wsx(UObj *o); float uo_wsy(UObj *o); float uo_wrz(UObj *o);
 void uo_set_world_pos(UObj *o, float x, float y);
 bool uo_active(const UObj *o);                  // active in hierarchy

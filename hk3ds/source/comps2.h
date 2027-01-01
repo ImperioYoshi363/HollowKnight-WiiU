@@ -13,6 +13,7 @@ void comp2_trigger(UObj *o, UObj *other, int kind);          // OnTriggerEnter2D
 bool comp2_wants_triggers(UObj *o);
 void comp2_hero_touch(UObj *o, int side, int kind);          // the Knight's body against o's solid collider
 void comps_save_persistent(void);
+void comps_reset_semi_persistent(void);
 bool comp2_call(UObj *o, const char *behaviour, const char *method, float a0, float *res);
 // HitTaker.Hit: HealthManager and the IHitResponders on the target and up to two parents
 void comps_hit_taker(UObj *t, int damage, float dir, int atk, float mag, UObj *src);

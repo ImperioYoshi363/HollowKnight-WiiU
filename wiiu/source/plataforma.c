@@ -141,7 +141,9 @@ static int d_dirclose(struct _reent *r, DIR_ITER *it) { return DEV(r, closedir((
 static const devoptab_t devRomfs = DISPOSITIVO("romfs"), devSdmc = DISPOSITIVO("sdmc");
 
 static bool datos_buscar(void) {
-    if (paquete_abrir(CARPETA "/datos")) { enPaquete = true; snprintf(baseDatos, sizeof baseDatos, "%s", CARPETA "/datos"); return true; }
+    // instalado completo (WUP): los datos van dentro del titulo; si no, en la SD
+    static const char *const paquetes[] = { "fs:/vol/content/datos", CARPETA "/datos" };
+    for (int i = 0; i < 2; i++) if (paquete_abrir(paquetes[i])) { enPaquete = true; snprintf(baseDatos, sizeof baseDatos, "%s", paquetes[i]); return true; }
     static const char *const sitios[] = { CARPETA "/romfs", "fs:/vol/content" };
     for (int i = 0; i < 2; i++) {
         struct stat st; char p[160]; snprintf(p, sizeof p, "%s/gfx/ui.spr", sitios[i]);
@@ -159,7 +161,8 @@ bool hkw_al_frente(void) { return alFrente; }
 void aptHook(aptHookCookie *c, aptHookFn fn, void *p) { c->callback = fn; c->param = p; c->next = ganchos; ganchos = c; }
 void aptUnhook(aptHookCookie *c) { for (aptHookCookie **q = &ganchos; *q; q = &(*q)->next) if (*q == c) { *q = c->next; return; } }
 static void avisar(APT_HookType t) { for (aptHookCookie *c = ganchos; c; c = c->next) c->callback(t, c->param); }
-static uint32_t al_soltar(void *x) { (void)x; alFrente = false; hkw_log("menu HOME"); avisar(APTHOOK_ONSUSPEND); return 0; }
+void plat_rumble(float fuerza);
+static uint32_t al_soltar(void *x) { (void)x; alFrente = false; plat_rumble(0); hkw_log("menu HOME"); avisar(APTHOOK_ONSUSPEND); return 0; }
 static uint32_t al_volver(void *x) { (void)x; alFrente = true; hkw_log("de vuelta del menu HOME"); avisar(APTHOOK_ONRESTORE); return 0; }
 
 // Los tirones (cuadros de mas de 60 ms) quedan en el registro con lo que se leyo de la SD en ese rato
@@ -326,12 +329,33 @@ static u32 guion(void) {
 }
 #endif
 
+// Vibra solo el control que se esta usando (ultimoPro: -1 el GamePad). Sus motores solo prenden o apagan: la fuerza se imita
+// en el GamePad con la proporcion de bits de un patron a 120 Hz (se acaba solo en medio segundo si nadie lo renueva) y en
+// el Pro con los cuadros de cada cuatro en que esta prendido
+static int ultimoPro = -1; static bool proHay[4];
+void plat_rumble(float f) {
+    static float pad; static OSTime otra; static bool motor[4]; static unsigned cuadro;
+    OSTime t = OSGetSystemTime(); float fp = ultimoPro < 0 ? f : 0;
+    if (fp <= 0) { if (pad > 0) VPADStopMotor(VPAD_CHAN_0); }
+    else if (pad <= 0 || fabsf(fp - pad) > 0.05f || t >= otra) {
+        uint8_t patron[15] = { 0 }; float prop = 0.3f + 0.7f * fp, suma = 0.99f;
+        for (int i = 0; i < 60; i++) { suma += prop; if (suma >= 1) { suma -= 1; patron[i / 8] |= (uint8_t)(0x80 >> (i % 8)); } }
+        VPADControlMotor(VPAD_CHAN_0, patron, 60); otra = t + OSMillisecondsToTicks(400);
+    }
+    pad = fp; cuadro++;
+    for (int c = 0; c < 4; c++) {
+        bool si = f > 0 && c == ultimoPro && proHay[c] && (int)(cuadro % 4) < 1 + (int)(f * 3 + 0.5f);
+        if (si != motor[c]) { if (proHay[c]) WPADControlMotor((WPADChan)c, si); motor[c] = si; }
+    }
+}
+
 void hidScanInput(void) {
     static VPADStatus v; static struct { bool hay; u32 hold; KPADVec2D iz, de; } pro[4];
     VPADStatus nuevo; VPADReadError e = VPAD_READ_SUCCESS;
     if (VPADRead(VPAD_CHAN_0, &nuevo, 1, &e) > 0 && e == VPAD_READ_SUCCESS) v = nuevo;
     else if (e != VPAD_READ_NO_SAMPLES) memset(&v, 0, sizeof v);       // GamePad apagado o lejos
     u32 k = 0; float x = v.leftStick.x, y = v.leftStick.y, cx = v.rightStick.x, cy = v.rightStick.y; bool l3 = v.hold & VPAD_BUTTON_STICK_L;
+    if (v.hold || hypotf(x, y) > 0.4f) ultimoPro = -1;
     for (unsigned i = 0; i < NBOTON; i++) if (v.hold & BOTON[i].vpad) k |= BOTON[i].k3ds;
     for (int c = 0; c < 4; c++) {
         WPADExtensionType tipo = 0; WPADError we = WPADProbe((WPADChan)c, &tipo);
@@ -343,7 +367,8 @@ void hidScanInput(void) {
                     pro[c].hold = s.pro.hold; pro[c].iz = s.pro.leftStick; pro[c].de = s.pro.rightStick; }
             }
         }
-        if (!pro[c].hay) continue;
+        proHay[c] = pro[c].hay; if (!pro[c].hay) { if (ultimoPro == c) ultimoPro = -1; continue; }
+        if (pro[c].hold || hypotf(pro[c].iz.x, pro[c].iz.y) > 0.4f) ultimoPro = c;
         for (unsigned i = 0; i < NBOTON; i++) if (pro[c].hold & BOTON[i].pro) k |= BOTON[i].k3ds;
         if (pro[c].hold & WPAD_PRO_BUTTON_STICK_L) l3 = true;
         if (hypotf(pro[c].iz.x, pro[c].iz.y) > hypotf(x, y)) { x = pro[c].iz.x; y = pro[c].iz.y; }

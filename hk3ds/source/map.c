@@ -241,6 +241,8 @@ void map_touch(bool down, bool held, int tx, int ty) {
     if (!tDragged) { worldView = !worldView; wZoom = 1; wPanX = wPanY = 0; }
 }
 
+// the TV's own view: the bottom screen's (what the touches chose) stays as it is
+static bool onTv, tvCentre; static int tvMode; static float tvPanX, tvPanY;
 static bool area_in_view(int ra, int a) { return worldView ? has_map(ra) : ra == a; }
 
 // draws the area containing the current scene (or the whole map) into the box (x, y, w, h)
@@ -263,6 +265,11 @@ void map_draw_area(float bx, float by, float bw, float bh, float alpha) {
     if (x1 <= x0 || y1 <= y0) return;
     float sc = fminf(bw / (x1 - x0), bh / (y1 - y0));        // px per map unit
     float ox = bx + (bw - (x1 - x0) * sc) / 2, oy = by + (bh - (y1 - y0) * sc) / 2;
+    if (tvCentre && onTv) {        // close up: starts at the area the Knight is in
+        float ax = 0, ay = 0; int n = 0;
+        for (int i = 0; i < nrooms; i++) if (rooms[i].area == a && room_shown(&rooms[i])) { ax += rooms[i].cx; ay += rooms[i].cy; n++; }
+        if (n) { wPanX = (bx + bw / 2 - (ox + (ax / n - x0) * sc)) * wZoom; wPanY = (by + bh / 2 - (oy + (y1 - ay / n) * sc)) * wZoom; }
+    }
     if (worldView) {        // zoomed about the box's centre, then moved by the drag (kept from leaving the box)
         float cxp = bx + bw / 2, cyp = by + bh / 2;
         float mw = (x1 - x0) * sc * wZoom, mh = (y1 - y0) * sc * wZoom;
@@ -311,6 +318,7 @@ void map_draw_area(float bx, float by, float bw, float bh, float alpha) {
         else C2D_DrawRectSolid(mx - 2, my - 3, 0.6f, 4, 5, C2D_Color32(255, 255, 255, 255));
     }
     shade_draw_pin(a); mk_draw_placed();
+    if (onTv) return;
     if (worldView) {        // what spills past the box is covered (the screen's background), then the zoom corners
         u32 bg = C2D_Color32(12, 12, 18, 255);
         C2D_DrawRectSolid(0, 0, 0.7f, 320, by, bg); C2D_DrawRectSolid(0, by + bh, 0.7f, 320, 240 - (by + bh), bg);
@@ -321,4 +329,18 @@ void map_draw_area(float bx, float by, float bw, float bh, float alpha) {
     }
     mk_draw_tray();
 }
+void map_tv_reset(void) { tvMode = 0; tvPanX = tvPanY = 0; }
+void map_tv_next(void) { tvMode = (tvMode + 1) % 3; tvPanX = tvPanY = 0; tvCentre = tvMode == 2; }
+void map_tv_pan(float dx, float dy) { if (tvMode == 2) { tvPanX += dx; tvPanY += dy; } }
+void map_draw_tv(void) {
+    bool w = worldView, ok = mapOk; float v[12] = { wZoom, wPanX, wPanY, mapBx, mapBy, mapBw, mapBh, mOx, mOy, mX0, mY1, mSc };
+    onTv = true; worldView = tvMode > 0; wZoom = tvMode == 2 ? 3 : 1; wPanX = tvPanX; wPanY = tvPanY;
+    C2D_DrawRectSolid(0, 0, 0.3f, TOP_W, TOP_H, C2D_Color32(8, 8, 14, 235));
+    { float y = tvMode ? 34 : 50; map_draw_area(10, y, TOP_W - 20, TOP_H - 8 - y, 1); }     // (an area's tallest drawings stand out of its box)
+    tvPanX = wPanX; tvPanY = wPanY; tvCentre = onTv = false;
+    worldView = w; mapOk = ok; wZoom = v[0]; wPanX = v[1]; wPanY = v[2]; mapBx = v[3]; mapBy = v[4]; mapBw = v[5]; mapBh = v[6];
+    mOx = v[7]; mOy = v[8]; mX0 = v[9]; mY1 = v[10]; mSc = v[11];
+    if (tvMode == 2) C2D_DrawRectSolid(0, 0, 0.7f, TOP_W, 32, C2D_Color32(8, 8, 14, 255));     // (what spills under the title)
+}
+bool map_tv_world(void) { return tvMode > 0; }
 const char *map_area_name(void) { return curArea >= 0 && curArea < nareas ? areas[curArea].name : ""; }

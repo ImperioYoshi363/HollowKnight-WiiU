@@ -14,9 +14,9 @@
     <Style x:Key="Nota" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource Suave}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style x:Key="Caja" TargetType="Border"><Setter Property="Background" Value="{StaticResource Panel}"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="18,14"/><Setter Property="Margin" Value="0,12,0,0"/></Style>
     <Style x:Key="Tarjeta" TargetType="RadioButton">
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#EEF4FF"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#EEF4FF"/><Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-        <Border x:Name="M" Background="{StaticResource Panel}" BorderBrush="{StaticResource Borde}" BorderThickness="2" CornerRadius="10" Padding="16,11"><ContentPresenter VerticalAlignment="Center"/></Border>
+        <Border x:Name="M" Background="{StaticResource Panel}" BorderBrush="{StaticResource Borde}" BorderThickness="2" CornerRadius="10" Padding="16,11"><ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/></Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="M" Property="BorderBrush" Value="#4C6190"/></Trigger>
           <Trigger Property="IsChecked" Value="True"><Setter TargetName="M" Property="BorderBrush" Value="{StaticResource Acento}"/><Setter TargetName="M" Property="Background" Value="#1C2A47"/></Trigger>
@@ -35,7 +35,7 @@
     </Style>
     <Style x:Key="Segundo" TargetType="Button" BasedOn="{StaticResource Principal}"><Setter Property="Background" Value="#26314C"/><Setter Property="Foreground" Value="#EEF4FF"/><Setter Property="Height" Value="44"/><Setter Property="FontSize" Value="15"/><Setter Property="Margin" Value="0,10,0,0"/></Style>
     <Style x:Key="Discreto" TargetType="Button">
-      <Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#EEF4FF"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#EEF4FF"/><Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border x:Name="M" Background="#1C2540" BorderBrush="{StaticResource Borde}" BorderThickness="1" CornerRadius="8" Padding="12,7"><ContentPresenter HorizontalAlignment="Center"/></Border>
         <ControlTemplate.Triggers>
@@ -65,6 +65,10 @@
       </DockPanel>
 
       <StackPanel x:Name="PagInicio">
+        <Border x:Name="PanelNuevo" Style="{StaticResource Caja}" Margin="0,18,0,0" BorderBrush="{StaticResource Acento}" BorderThickness="1" Visibility="Collapsed"><DockPanel>
+          <Button x:Name="Actualizar" Style="{StaticResource Discreto}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0"/>
+          <StackPanel><TextBlock x:Name="NuevoTitulo" Style="{StaticResource Titulo}" TextWrapping="Wrap"/><TextBlock x:Name="NuevoTexto" Style="{StaticResource Nota}" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+        </DockPanel></Border>
         <Border Style="{StaticResource Caja}" Margin="0,18,0,0"><DockPanel>
           <Button x:Name="CambiarJuego" Style="{StaticResource Discreto}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0"/>
           <StackPanel><TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_juego}"/><TextBlock x:Name="JuegoTexto" Style="{StaticResource Nota}" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
@@ -73,6 +77,18 @@
           <Button x:Name="CambiarTrabajo" Style="{StaticResource Discreto}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Content="{DynamicResource t_cambiar}"/>
           <StackPanel><TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_trabajo}"/><TextBlock x:Name="TrabajoTexto" Style="{StaticResource Nota}" Margin="0,3,0,0"/><TextBlock x:Name="EspacioTexto" Style="{StaticResource Nota}" Margin="0,1,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
         </DockPanel></Border>
+        <StackPanel x:Name="PanelFormato">
+          <TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_formato}" Margin="2,16,0,8"/>
+          <UniformGrid Columns="2" Margin="-6,0">
+            <RadioButton x:Name="Wuhb" Style="{StaticResource Tarjeta}" VerticalContentAlignment="Top" Margin="6,0" IsChecked="True" AutomationProperties.Name="{DynamicResource t_wuhb}"><StackPanel><TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_wuhb}"/><TextBlock Style="{StaticResource Nota}" Text="{DynamicResource t_wuhb_nota}"/></StackPanel></RadioButton>
+            <RadioButton x:Name="Wup" Style="{StaticResource Tarjeta}" VerticalContentAlignment="Top" Margin="6,0" AutomationProperties.Name="{DynamicResource t_wup}"><StackPanel><TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_wup}"/><TextBlock Style="{StaticResource Nota}" Text="{DynamicResource t_wup_nota}"/></StackPanel></RadioButton>
+          </UniformGrid>
+          <Border x:Name="PanelLlave" Style="{StaticResource Caja}" Visibility="Collapsed"><DockPanel>
+            <Button x:Name="ElegirLlave" Style="{StaticResource Discreto}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0"/>
+            <StackPanel><TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_llave}"/><TextBlock x:Name="LlaveTexto" Style="{StaticResource Nota}" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+          </DockPanel></Border>
+          <TextBlock x:Name="WupViejo" Style="{StaticResource Nota}" Text="{DynamicResource t_wup_viejo}" Margin="2,12,2,0" Visibility="Collapsed"/>
+        </StackPanel>
         <StackPanel x:Name="PanelRitmo">
           <TextBlock Style="{StaticResource Titulo}" Text="{DynamicResource t_ritmo}" Margin="2,16,0,8"/>
           <UniformGrid Columns="2" Margin="-6,0">

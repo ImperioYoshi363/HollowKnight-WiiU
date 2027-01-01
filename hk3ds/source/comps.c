@@ -16,7 +16,7 @@
 void game_spawn_geo(float x, float y, int n);
 void game_spawn_geo_sizes(float x, float y, int small, int med, int large);
 void game_freeze(float t);
-void game_shake(float t);
+bool game_cam_event(const char *e);     // an event of the camera's "CameraShake" FSM
 void uo_anim_set_callbacks(UObj *o, Fsm *f, const char *complete, const char *trigger, bool setComplete, bool setTrigger);
 
 static float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
@@ -52,7 +52,8 @@ CompType comp_type_of(const char *cls) {
         { "DamageEnemies", C_DAMAGEENEMIES }, { "PersistentIntItem", C_PII }, { "SlopePlat", C_SLOPEPLAT }, { "RuinsLift", C_RUINSLIFT },
         { "LiftChain", C_LIFTCHAIN }, { "DreamPlatform", C_DREAMPLAT }, { "TriggerEnterEvent", C_TRIGGERENTER },
         { "CollisionEnterEvent", C_COLLENTER }, { "PushableRubble", C_PUSHRUBBLE }, { "GrubBGControl", C_GRUBBG },
-        { "BasicSpriteAnimator", C_SPRANIM }, { "TouchShake", C_TOUCHSHAKE }, { "DamageEffectTicker", C_DMGTICKER }, { "ExtraDamageable", C_EXTRADMG }, { "SpinSelf", C_SPINSELF }, { "SpinSelfSimple", C_SPINSIMPLE }, { "SetZ", C_SETZ },
+        { "BasicSpriteAnimator", C_SPRANIM }, { "TouchShake", C_TOUCHSHAKE }, { "JumpEffects", C_HEROFX }, { "SoftLandEffect", C_HEROFX }, { "HardLandEffect", C_HEROFX }, { "DashEffect", C_HEROFX },
+        { "KeepWorldScalePositive", C_KEEPSCALE }, { "SetParticleScale", C_KEEPSCALE }, { "DebrisParticle", C_DEBRIS }, { "EnviroRegion", C_ENVIRO }, { "DamageEffectTicker", C_DMGTICKER }, { "ExtraDamageable", C_EXTRADMG }, { "SpinSelf", C_SPINSELF }, { "SpinSelfSimple", C_SPINSIMPLE }, { "SetZ", C_SETZ },
         { "SetZRandom", C_SETZRAND }, { "RandomRotation", C_RANDROT }, { "RandomRotationRange", C_RANDROTRANGE }, { "RandomScale", C_RANDSCALE },
         { "DeactivateAfterDelay", C_DEACTDELAY }, { "DisableAfterTime", C_DISABLETIME }, { "SnapToGround", C_SNAPGROUND },
         { "SoulOrb", C_SOULORB }, { "ScuttlerControl", C_SCUTTLER }, { "EventRegister", C_EVENTREG }, { "VinePlatform", C_VINEPLAT },
@@ -167,6 +168,7 @@ static bool blocking(HM *h, int dir) {
 static void recoil_by_direction(UObj *o, int dir, float mag);
 void comps_recoil_by_direction(UObj *o, float angle, float mag) { int d = ((int)floorf((angle + 45) / 90)) & 3; recoil_by_direction(o, d, mag); }
 static void deathfx_receive(UObj *o, float dir, bool hasDir, bool reset, bool spell, bool watery);
+void comps_death_effects(UObj *o, UComp *c, UObj *corpse);    // comps3.c
 
 // The save key is the object's name when it first asks (PersistentBoolItem keeps its id from Start): a freed grub's
 // bottle renames itself "Collected", and keying on the new name lost it, so the grub was back after leaving the room.
@@ -178,8 +180,10 @@ void comps_pbi_key(UObj *o, UComp *c, char *buf, int n) { pbi_key(o, c, buf, n);
 // an enemy the save records as killed stays gone even when a script switches its group back on (Crossroads rooms switch
 // their infected / non-infected groups on with ActivateAllChildren a frame in): it came back walking around but already
 // dead, so the nail bounced off it without hurting it
+// HealthManager neither saves nor reads its state in the Colosseum of Fools: its enemies come again at every try
+static bool hm_zone_saves(void) { const char *z = game_map_zone(); return !z || strcmp(z, "COLOSSEUM"); }
 bool hm_saved_dead(UObj *o) {
-    HM *h = hm_of(o); if (!h || !h->isDead) return false;
+    HM *h = hm_of(o); if (!h || !h->isDead || !hm_zone_saves()) return false;
     UComp *pc = uo_comp(o, C_PBI); if (!pc) return false;
     char k[96]; pbi_key(o, pc, k, sizeof k); return pd_bool(k);
 }
@@ -220,10 +224,10 @@ void hm_die(UObj *o, float direction, AttackType type) {
     h->isDead = true;
     hm_battle_scene_kill(h);
     hm_send_killed(h);
-    { UComp *pc = uo_comp(o, C_PBI); if (pc && !fb(pc, "dontSave", false)) { char k[96]; pbi_key(o, pc, k, sizeof k); pd_set_bool(k, true); } }
+    { UComp *pc = uo_comp(o, C_PBI); if (pc && !fb(pc, "dontSave", false) && hm_zone_saves()) { char k[96]; pbi_key(o, pc, k, sizeof k); pd_set_bool(k, true); } }
     UComp *dh = uo_comp(o, C_DAMAGEHERO); if (dh && dh->st) *(int *)dh->st = 0;
     float x = uo_wx(o) + h->ex, y = uo_wy(o) + h->ey;
-    if (type == ATK_SPLATTER) { game_shake(0.2f); uo_destroy(o); return; }
+    if (type == ATK_SPLATTER) { game_cam_event("AverageShake"); uo_destroy(o); return; }
     // the game's own coins: small, medium and large (Fragile Greed adds a fifth more of each, rounded up)
     game_spawn_geo_sizes(x, y, charm_geo_drop(h->geoS), charm_geo_drop(h->geoM), charm_geo_drop(h->geoL));
     UComp *df = uo_comp(o, C_DEATHFX);
@@ -241,6 +245,43 @@ const char *hm_no_hit_reason(UObj *o, int damage, float direction) {
     if (blocking(h, cardinal(direction))) return h->invincible ? "invincible" : "blocked from this side";
     return NULL;
 }
+// HealthManager.TakeDamage / Invincible: the flash and the cut where the blow lands, and the clink of a blocked one
+static UObj *hitSrc;      // what hit (comps_hit_taker); the nail when NULL
+static UObj *hm_fx(UComp *hc, const char *k, float x, float y) {
+    JVal *p = jget(jget(hc->f, k), "prefab"); int ti = p && p->t == J_STR ? uo_template_by_key(p->s) : -1;
+    return ti >= 0 ? uo_spawn(ti, x, y, 0) : NULL;
+}
+static void hm_src_pos(UObj *o, int dir, float *x, float *y) {     // where the blow comes from: the Knight's slash objects sit around him
+    static const float dy[4] = { -0.41f, 0.69f, -0.41f, -1.59f };
+    UObj *h = uo_hero();
+    if (hitSrc && !hitSrc->destroyed) { *x = uo_wx(hitSrc); *y = uo_wy(hitSrc); }
+    else if (h) { *x = uo_wx(h); *y = uo_wy(h) + dy[dir & 3]; }
+    else { *x = uo_wx(o); *y = uo_wy(o); }
+}
+static void hm_strike_fx(UObj *o, UComp *hc, HM *h, int dir, AttackType type) {
+    float sx, sy, x = uo_wx(o), y = uo_wy(o);
+    if (type == ATK_NAIL || type == ATK_NAILBEAM) {
+        static const int r0[4] = { 340, 70, 340, 250 };
+        hm_src_pos(o, dir, &sx, &sy); x = (x + sx) * 0.5f + h->ex; y = (y + sy) * 0.5f + h->ey;
+        hm_fx(hc, "strikeNailPrefab", x, y);
+        UObj *g = hm_fx(hc, "slashImpactPrefab", x, y);
+        if (g) { g->rz = (float)(r0[dir & 3] + rand() % 40); g->sx = dir == 2 ? -1.5f : 1.5f; g->sy = 1.5f; }
+    } else if (type == ATK_GENERIC) hm_fx(hc, "strikeNailPrefab", x + h->ex, y + h->ey);
+    else if (type == ATK_SPELL) hm_fx(hc, "fireballHitPrefab", x + h->ex, y + h->ey);
+    else if (type == ATK_SHARPSHADOW) hm_fx(hc, "sharpShadowImpactPrefab", x + h->ex, y + h->ey);
+}
+static void hm_block_fx(UObj *o, UComp *hc, int dir) {
+    float sx, sy, x = uo_wx(o), y = uo_wy(o), rz = 0; UCol *b = NULL;
+    for (int k = 0; k < o->ncol && !b; k++) if (o->col[k].t == COL_BOX) b = &o->col[k];
+    if (b) {
+        hm_src_pos(o, dir, &sx, &sy);
+        if (dir == 0) { x += b->ox - b->w * 0.5f; y = sy; }
+        else if (dir == 2) { x += b->ox + b->w * 0.5f; y = sy; rz = 180; }
+        else if (dir == 1) { x = sx; y = fmaxf(sy, y + b->oy - b->h * 0.5f); rz = 90; }
+        else { x = sx; y = fminf(sy, y + b->oy + b->h * 0.5f); rz = 270; }
+    }
+    UObj *g = hm_fx(hc, "blockHitPrefab", x, y); if (g) g->rz = rz;
+}
 bool hm_hit(UObj *o, int damage, float direction, AttackType type, float magnitude) {
     HM *h = hm_of(o);
     if (!h || h->isDead || h->evasion > 0 || damage <= 0) return false;
@@ -250,20 +291,25 @@ bool hm_hit(UObj *o, int damage, float direction, AttackType type, float magnitu
         uo_send_event(o, "BLOCKED HIT"); uo_send_event(o, "HIT");
         if (!h->preventInvEffect) {
             if (type == ATK_NAIL) { extern void hero_recoil_left(void); extern void hero_recoil_right(void); if (dir == 0) hero_recoil_left(); else if (dir == 2) hero_recoil_right(); }
-            game_freeze(0.08f); game_shake(0.1f);
+            game_freeze(0.08f); game_cam_event("EnemyKillShake");
             sfx_play("sword_tink", 0.9f);
+            hm_block_fx(o, hc, dir);
             switch (dir) { case 0: uo_send_event(o, "BLOCKED HIT R"); break; case 2: uo_send_event(o, "BLOCKED HIT L"); break; case 1: uo_send_event(o, "BLOCKED HIT U"); break; case 3: uo_send_event(o, "BLOCKED DOWN"); break; }
         }
         h->evasion = 0.15f;
         return true;
     }
-    (void)hc;
     uo_send_event(o, "HIT");
     uo_send_event(o, "TOOK DAMAGE");
     recoil_by_direction(o, dir, magnitude);
     if ((type == ATK_NAIL) && h->enemyType != 3 && h->enemyType != 6) { extern void game_soul_gain(void); game_soul_gain(); }
+    if (type == ATK_NAIL) { extern void rumble(float, float); rumble(0.3f, 0.08f); }
+    hm_strike_fx(o, hc, h, dir, type);
     // hit effects: flash + damage sound + IHitEffectReciever (InfectedEnemyEffects / EnemyHitEffects*)
-    o->flash = 0.12f;
+    for (int i = 0; i < o->ncomp; i++) { const char *k = o->comp[i].cls; if (!k) continue;      // each kind of hit effect has its colour; those without one (shades, jellyfish) don't flash
+        if (!strcmp(k, "InfectedEnemyEffects") || !strcmp(k, "EnemyHitEffectsBlackKnight")) uo_flash(o, "flashInfected");
+        else if (!strcmp(k, "EnemyHitEffectsUninfected") || !strcmp(k, "EnemyHitEffectsGhost")) uo_flash(o, "flashFocusHeal");
+        else if (!strcmp(k, "EnemyHitEffectsArmoured")) uo_flash(o, "flashArmoured"); }
     if (!comps_hit_effect(o, direction)) sfx_play("enemy_damage", 1.0f);
     int dmg = h->damageOverride ? 1 : damage;
 #ifdef __HOST__
@@ -279,7 +325,7 @@ bool hm_hit(UObj *o, int damage, float direction, AttackType type, float magnitu
         Fsm *st = fsm_find_on(o, "Stun Control"); if (!st) st = fsm_find_on(o, "Stun");
         if (st) fsm_event(st, "STUN DAMAGE");
     } else {
-        sfx_play("enemy_death_sword", 1.0f);
+        if (!uo_comp(o, C_DEATHFX)) sfx_play("enemy_death_sword", 1.0f);      // (theirs comes with the rest of their effects)
         hm_die(o, direction, type);
     }
     return true;
@@ -502,12 +548,12 @@ static void deathfx_receive(UObj *o, float dir, bool hasDir, bool reset, bool sp
     UComp *c = uo_comp(o, C_DEATHFX);
     if (!c) { uo_destroy(o); return; }
     comps_record_kill(fs(c, "playerDataName", NULL));
-    int ct = ftmpl(c, "corpsePrefab");
+    int ct = ftmpl(c, "corpsePrefab"); UObj *body = NULL;
     if (ct >= 0) {
         JVal *sp = jget(c->f, "corpseSpawnPoint");
         float spx = (float)jnum(jget(sp, "x"), 0) * uo_wsx(o), spy = (float)jnum(jget(sp, "y"), 0) * uo_wsy(o);
         UObj *corpse = uo_spawn(ct, uo_wx(o) + spx, uo_wy(o) + spy, 0);
-        if (corpse) {
+        if (corpse) { body = corpse;
             corpse->sx = fabsf(corpse->sx) * (uo_wsx(o) < 0 ? -1 : 1);
             corpse->lz = 0.0085f;
             int cd = cardinal(dir);
@@ -529,7 +575,8 @@ static void deathfx_receive(UObj *o, float dir, bool hasDir, bool reset, bool sp
             uo_set_active(corpse, true);    // EmitCorpse: corpse.SetActive(true) (Volatile Mosskin's corpse prefab is saved inactive)
         }
     }
-    game_freeze(0.08f);   // FreezeMoment(1)
+    if (!watery) comps_death_effects(o, c, body);
+    if (fb(c, "doKillFreeze", true) && strcmp(c->cls, "EnemyDeathEffectsNoEffect")) game_freeze(0.08f);   // FreezeMoment(1)
     if (!reset) uo_destroy(o);
     else uo_send_event(o, "CENTIPEDE DEATH");
 }
@@ -580,14 +627,14 @@ static void corpse_lfx(UObj *o, UComp *c, CP *k, float dt) {
             if (sh) uo_set_active(sh, true);
             if (ln) uo_set_active(ln, true);
             float dx = uo_hero_x() - uo_wx(o), dy = uo_hero_y() - uo_wy(o);
-            if (dx * dx + dy * dy <= 44 * 44) game_shake(0.25f);
+            if (dx * dx + dy * dy <= 44 * 44) game_cam_event("EnemyKillShake");
             if (getenv("HK_FSMTRACE")) fprintf(stderr, "[corpse %d] %s bursts its spines\n", uo_frame, o->name);
             k->lphase = 0; return;
         }
         float jt = k->lfx == 1 ? 0.9f : 0.7f;   // Jitter: the sprite shakes from side to side
         if (k->lt < jt) { o->lx = k->jx + frand(-0.1f, 0.1f); return; }
         o->lx = k->jx;
-        game_shake(0.25f);                      // EnemyKillShake
+        game_cam_event("EnemyKillShake");
         if (k->lfx == 1) {
             corpse_event(o, c, "explodeSound");
             corpse_ps(o, c, "anticSteam", false);
@@ -643,7 +690,7 @@ static void corpse_smash(UObj *o, UComp *c, CP *k) {      // Corpse.Smash: a fly
     uo_anim_play(o, "Death Land", false);
     if (o->rb.has) o->rb.vx = o->rb.vy = 0;
     k->state = CP_DEATHANIM;
-    if (fb(c, "bigBreaker", false)) game_cam_shake(1);
+    if (fb(c, "bigBreaker", false)) game_cam_event("EnemyKillShake");
 }
 static void corpse_land(UObj *o, UComp *c, CP *k) {
     if (fb(c, "breaker", false)) {          // bounces smashBounces times, then smashes
@@ -658,7 +705,7 @@ static void corpse_land(UObj *o, UComp *c, CP *k) {
         if (getenv("HK_FSMTRACE")) fprintf(stderr, "[corpse %d] %s bursts into chunks\n", uo_frame, o->name);
         if (o->rb.has) o->rb.vx = o->rb.vy = 0;
         corpse_table(o, c, "splatAudioClipTable");
-        game_cam_shake(1);
+        game_cam_event("EnemyKillShake");
         UObj *fx = fobj(o, c, "effects"); if (fx) uo_set_active(fx, true);
         UObj *ch = fobj(o, c, "chunks");
         if (ch) {
@@ -770,14 +817,14 @@ void comp_start(UObj *o, UComp *c) {
     switch (c->type) {
         case C_PBI: {     // HealthManager.Start: an enemy recorded dead stays gone
             HM *h = hm_of(o); char k[96]; pbi_key(o, c, k, sizeof k);
-            if (h && pd_bool(k)) { h->isDead = true; uo_set_active(o, false); hm_killed_unheard(o, h); }
+            if (h && hm_zone_saves() && pd_bool(k)) { h->isDead = true; uo_set_active(o, false); hm_killed_unheard(o, h); }
             break; }
         case C_WALKER: { WK *w = c->st;
             if (w->facing == 0) w->facing = (o->sx * ff(c, "rightScale", 1) >= 0) ? 1 : -1;
             if (w->state == WK_NOTREADY) { w->turnCool = -1e-6f; w->state = WK_WAITING; w->camOk = w->heroXOk = false; wk_update(o, c, w, 0); }
             break; }
         case C_CORPSE: { CP *k = c->st;
-            if (k->deathStun) { k->jitter = 0.75f; k->vx = o->rb.vx; k->vy = o->rb.vy; o->rb.kin = true; o->rb.vx = o->rb.vy = 0; o->flash = 0.75f; }
+            if (k->deathStun) { k->jitter = 0.75f; k->vx = o->rb.vx; k->vy = o->rb.vy; o->rb.kin = true; o->rb.vx = o->rb.vy = 0; uo_flash(o, "flashInfectedLoop"); }
             else {
                 corpse_event(o, c, "startAudio");
                 k->state = fb(c, "massless", false) ? CP_DEATHANIM : CP_INAIR; if (k->state == CP_INAIR) uo_anim_play(o, "Death Air", false);
@@ -934,7 +981,7 @@ void comp_update(UObj *o, UComp *c, float dt) {
             if (k->lphase) corpse_lfx(o, c, k, dt);
             if (k->deathStun && k->jitter > 0) {
                 k->jitter -= dt;
-                if (k->jitter <= 0) { o->rb.kin = false; o->rb.vx = k->vx; o->rb.vy = k->vy; k->deathStun = false; k->state = CP_INAIR; uo_anim_play(o, "Death Air", false); corpse_event(o, c, "startAudio"); }
+                if (k->jitter <= 0) { uo_flash(o, "CancelFlash"); o->rb.kin = false; o->rb.vx = k->vx; o->rb.vy = k->vy; k->deathStun = false; k->state = CP_INAIR; uo_anim_play(o, "Death Air", false); corpse_event(o, c, "startAudio"); }
                 break;
             }
             if (k->state == CP_DEATHANIM) { if (!o->an.playing) { k->state = CP_COMPLETE; uo_destroy(o); } }
@@ -1104,7 +1151,7 @@ void comps_fixed_world(float dt) {
 void comps_hit_taker(UObj *t, int damage, float dir, int atk, float mag, UObj *src) {
     UObj *q = t;
     for (int up = 0; q && up < 3; up++, q = q->parent) {
-        if (uo_comp(q, C_HEALTH)) { if (!hm_is_dead(q)) hm_hit(q, damage, dir, (AttackType)atk, mag); return; }
+        if (uo_comp(q, C_HEALTH)) { if (!hm_is_dead(q)) { hitSrc = src; hm_hit(q, damage, dir, (AttackType)atk, mag); hitSrc = NULL; } return; }
         if (comp2_hit(q, dir, atk, src)) return;
     }
 }

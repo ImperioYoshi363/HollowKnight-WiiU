@@ -40,7 +40,7 @@ HK3DS, the moonlight-wiiu and SDL shaders and wut, as above, and also:
 | **[NumPy](https://numpy.org)** 2.6.0, by the NumPy developers, with OpenBLAS | `python/Lib/site-packages` | BSD-3-Clause and others |
 | **[Pillow](https://python-pillow.org)** 13.0.0, by Jeffrey A. Clark and contributors, with the image libraries it lists | `python/Lib/site-packages` | MIT-CMU and others |
 | **[PyYAML](https://pyyaml.org)** 6.0.5, by Kirill Simonov, Ingy döt Net and contributors, with LibYAML | `python/Lib/site-packages` | MIT |
-| **[cryptography](https://cryptography.io)** 51.0.1, by the Python Cryptographic Authority, with OpenSSL | `python/Lib/site-packages` | Apache-2.0 or BSD-3-Clause |
+| **[cryptography](https://cryptography.io)** 51.0.1, by the Python Cryptographic Authority, with OpenSSL. It encrypts the installable | `python/Lib/site-packages` | Apache-2.0 or BSD-3-Clause |
 | **[cffi](https://cffi.readthedocs.io)** 2.1.1 (Armin Rigo, Maciej Fijalkowski) and **[pycparser](https://github.com/eliben/pycparser)** 3.12 (Eli Bendersky) | `python/Lib/site-packages` | MIT-0; BSD-3-Clause |
 | **mingw-w64**'s runtime and **libgcc** | in `herramientas/hd720/bc3.dll` | [runtime](programa/papeles/licencias/mingw-w64-runtime.txt); GPL-3.0 with [exception](programa/papeles/licencias/gcc-runtime-exception.txt) |
 
@@ -57,6 +57,9 @@ The text of each Python package is in its own `*.dist-info/licenses` folder.
 
 [Cemu](https://cemu.info) (MPL-2.0) and [Aroma](https://aroma.foryour.cafe/), and [Mesa](https://www.mesa3d.org)'s R600 driver (MIT)
 as the reference for how the Wii U's graphics chip lays out its textures. Nothing of them is included.
+The program that makes the installable (`herramientas/wup/`) is this project's own. The format and the order of its contents follow
+**[NUSPacker](https://github.com/Maschell/nuspacker)** by timogus and Maschell (GPL-3.0), and the documentation on
+[WiiUBrew](https://wiiubrew.org). None of their code is included, and no key of any console either.
 The H.264 player comes from the same author's [GreenU](https://github.com/ImperioYoshi363/GreenU) and
 [UForce](https://github.com/ImperioYoshi363/UForce) (GPL-3.0).
 

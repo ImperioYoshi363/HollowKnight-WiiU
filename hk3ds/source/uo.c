@@ -1,4 +1,5 @@
 #include "uo.h"
+#include "herofx.h"
 #include "particles.h"
 #include <ctype.h>
 #include "fsm.h"
@@ -155,6 +156,7 @@ UObj *uo_global(const char *name) {
     return NULL;
 }
 static void global_native(UObj *o, const char *ev) {
+    if (o == uo_global("CameraParent") || o == uo_global("MainCamera")) { extern bool game_cam_event(const char *); if (game_cam_event(ev)) return; }
     if (o == uo_global("DialogueManager")) dlg_box_event(ev);
     else if (o == uo_global("DialogueText")) dlg_text_event(0, ev);
     else if (o == uo_global("DialogueTextYN")) dlg_text_event(1, ev);
@@ -969,10 +971,14 @@ static UObj *instantiate(int ti, bool isScene, float x, float y, float rz, UObj 
     return made > 0 ? tree[0] : NULL;
 }
 
-static UObj ***trees; static bool *treePersist; static int ntrees, captrees;   // keep tree arrays alive (FSM references)
-static void keep_tree(UObj **t) {
-    if (ntrees >= captrees) { captrees = captrees ? captrees * 2 : 512; trees = realloc(trees, captrees * sizeof *trees); treePersist = realloc(treePersist, captrees * sizeof *treePersist); }
-    treePersist[ntrees] = curBank == 1; trees[ntrees++] = t;
+static UObj ***trees; static bool *treePersist; static int *treeLen; static int ntrees, captrees;   // keep tree arrays alive (FSM references)
+static void keep_tree(UObj **t, int n) {
+    if (ntrees >= captrees) { captrees = captrees ? captrees * 2 : 512; trees = realloc(trees, captrees * sizeof *trees); treePersist = realloc(treePersist, captrees * sizeof *treePersist); treeLen = realloc(treeLen, captrees * sizeof *treeLen); }
+    treePersist[ntrees] = curBank == 1; treeLen[ntrees] = n; trees[ntrees++] = t;
+}
+static bool tree_gone(int t) {       // none of its objects is left: what the Knight threw or raised, over by now
+    for (int i = 0; i < treeLen[t]; i++) { UObj *q = trees[t][i]; if (q && q->used && q->treeArr == trees[t]) return false; }
+    return true;
 }
 
 static void start_tree(UObj **tree, int n) {
@@ -992,7 +998,7 @@ UObj *uo_spawn(int ti, float x, float y, float rz) {
     int save = curBank; curBank = ti / TMPL_BANK;
     UObj *r = instantiate(ti, false, x, y, rz, &tree, &n);
     if (!r) { curBank = save; return NULL; }
-    keep_tree(tree);
+    keep_tree(tree, n);
     start_tree(tree, n);
     curBank = save;
     return r;
@@ -1110,11 +1116,14 @@ void uo_unload(void) {
     comps_save_persistent();
     scrub_persistent();
     for (int i = 0; i < nobjs; i++) if (objs[i].used && !objs[i].persist) objs[i].destroyed = true;
+    // the dust and pebbles the Knight raised stay in the room he leaves
+    for (int i = 0; i < nobjs; i++) { UObj *o = &objs[i]; if (o->used && o->persist && o->spawned && (uo_comp(o, C_HEROFX) || uo_comp(o, C_DEBRIS) || !strcmp(o->name, "Run Effects"))) uo_destroy(o); }
+    reap();
     for (int i = 0; i < nobjs; i++) if (objs[i].used && !objs[i].persist) free_obj(&objs[i]);
     int hw = 0; for (int i = 0; i < nobjs; i++) if (objs[i].used) hw = i + 1;
     nobjs = hw;
     int nt = 0;
-    for (int i = 0; i < ntrees; i++) { if (treePersist[i]) { trees[nt] = trees[i]; treePersist[nt++] = true; } else free(trees[i]); }
+    for (int i = 0; i < ntrees; i++) { if (treePersist[i] && !tree_gone(i)) { trees[nt] = trees[i]; treeLen[nt] = treeLen[i]; treePersist[nt++] = true; } else free(trees[i]); }
     ntrees = nt;
     unload_bank(0); unload_bank(2);
     terrain_reset();
@@ -1193,6 +1202,70 @@ static void make_pseudos(void) {
     make_globals();
 }
 
+#include "knight_ps.h"
+// The Knight's prefabs, by the HeroController field that holds each one. Never by GUID: every conversion gives the
+// prefabs new ones, so those written here only worked with the data they were read from
+int uo_knight_template(const char *key) { int save = curBank; curBank = 1; int ti = uo_template_by_key(key); curBank = save; return ti / TMPL_BANK == 1 ? ti : -1; }
+int uo_knight_prefab(const char *field) {
+    JVal *p = heroObj ? jget(jget(uo_comp_fields(heroObj, "HeroController"), field), "prefab") : NULL;
+    return p && p->t == J_STR ? uo_knight_template(p->s) : -1;
+}
+static int knight_prefab_named(const char *name) {
+    for (int i = 1; i < banks[1].ntmpl; i++) if (banks[1].tmpls[i].name && !strcmp(banks[1].tmpls[i].name, name)) return 1 * TMPL_BANK + i;
+    return -1;
+}
+static JVal *prefab_ps(int ti, const char *name) {
+    Tmpl *t = ti >= 0 ? tmpl_at(ti) : NULL; if (!t || !t->objects) return NULL;
+    for (JVal *jo = t->objects->child; jo; jo = jo->next) {
+        if (strcmp(jstr(jget(jo, "n"), ""), name)) continue;
+        for (JVal *c = jget(jo, "c") ? jget(jo, "c")->child : NULL; c; c = c->next) if (!strcmp(jstr(jget(c, "k"), ""), "ps")) return c;
+    }
+    return NULL;
+}
+// the particle systems the conversion leaves out of the Knight's own objects: his death's and the last mask's from the
+// prefabs of the same name, which do have them, the rest from knight_ps.h with the picture of a prefab that has the same
+static void knight_particles(UObj **tree, int n) {
+    static JArena ar[KNIGHT_NPS];
+    int death = uo_knight_prefab("corpsePrefab"), hit = uo_knight_prefab("takeHitPrefab"), put = 0;
+    for (int i = 0; i < n; i++) {
+        UObj *o = tree[i]; if (!o || !o->parent || uo_comp(o, C_PS)) continue;
+        JVal *c = NULL; int from = -2;
+        for (UObj *q = o->parent; q && from == -2; q = q->parent) from = !strcmp(q->name, "Hero Death") ? death : !strcmp(q->name, "low health hit effect") ? hit : -2;
+        if (from != -2) c = prefab_ps(from, o->name);
+        else for (int k = 0; k < KNIGHT_NPS && !c; k++) if (!strcmp(o->name, KNIGHT_PS[k].name) && !strcmp(o->parent->name, KNIGHT_PS[k].parent) && !ar[k].mem) {
+            JVal *d = prefab_ps(knight_prefab_named(KNIGHT_PS[k].prefab), KNIGHT_PS[k].object), *fr = d ? jget(jget(d, "ren"), "fr") : NULL; if (!fr) break;
+            char *t = strdup(KNIGHT_PS[k].ps); for (char *p = t; *p; p++) if (*p == '\'') *p = '"';
+            c = json_parse(&ar[k], t, strlen(t)); free(t);
+            JVal *f = c ? jget(jget(c, "ren"), "fr") : NULL; if (f) f->num = fr->num; else c = NULL;
+            f = c && KNIGHT_PS[k].off ? jget(c, "poa") : NULL; if (f) f->num = 0;       // starts when something turns its emission on
+            break;
+        }
+        if (c) { setup_comp(o, c); put++; }
+    }
+    hk_log("Knight: %d particle systems added", put);
+}
+UObj *uo_knight_child(const char *name) { return knight_child(name); }
+// HeroController.StartRecoil / DieFromHazard / Die: what the Knight's hits, falls on spikes or acid and death show
+void uo_hero_hit_fx(int damage) {
+    UObj *o = knight_child("Damage Effect"); if (o) uo_send_event(o, "DAMAGE");
+    if (damage > 1) { int ti = uo_knight_prefab("takeHitDoublePrefab"); if (ti >= 0) uo_spawn(ti, uo_hero_x(), uo_hero_y(), 0); }
+}
+bool uo_hero_hazard_fx(int type) {      // the body that is thrown off the spikes or sinks in the acid; false: no such object
+    int ti = uo_knight_prefab(type == 3 ? "acidDeathPrefab" : "spikeDeathPrefab"); if (ti < 0) return false;
+    UObj *o = uo_spawn(ti, uo_hero_x(), uo_hero_y(), 0); if (o && type == 3 && heroObj) o->sx = heroObj->sx;
+    return o != NULL;
+}
+bool uo_hero_death_fx(bool on) {
+    UObj *o = knight_child("Hero Death"); if (!o || !o->nfsm) return false;
+    uo_set_active(o, on);
+    // what it threw (his head, the ash) lay in the room he died in: gone with it, as nothing of the Knight's own is freed with a room
+    if (!on) { static const char *G[] = { "Corpse Head", "Ash 1", "Ash 2" };
+        for (int g = 0; g < 3; g++) { const char *nm = G[g];
+            for (int i = 0; i < nobjs; i++) if (objs[i].used && !objs[i].destroyed && objs[i].bank == 1 && !objs[i].parent && !strncmp(objs[i].name, nm, strlen(nm))) uo_destroy(&objs[i]); } }
+    return true;
+}
+void uo_hero_death_stop(void) { UObj *o = knight_child("Hero Death"); if (o) for (int k = 0; k < o->nfsm; k++) o->fsm[k]->enabled = false; }
+
 void uo_init_persistent(void) {
     if (persistReady) return;
     memset(&terrainObj, 0, sizeof terrainObj); terrainObj.col = terrainObj.colIn; terrainObj.capcol = UO_MAX_COLS; terrainObj.used = true; terrainObj.activeSelf = true; terrainObj.layer = 8; strcpy(terrainObj.tag, "Untagged");
@@ -1202,7 +1275,7 @@ void uo_init_persistent(void) {
     if (load_bank(1, "_Knight")) {
         knightRoot = heroObj;
         UObj **tree; int n;
-        if (instantiate(1 * TMPL_BANK + 0, true, 0, 0, 0, &tree, &n)) { keep_tree(tree); persistReady = true; loaded = true; start_tree(tree, n); }
+        if (instantiate(1 * TMPL_BANK + 0, true, 0, 0, 0, &tree, &n)) { keep_tree(tree, n); persistReady = true; loaded = true; knight_particles(tree, n); start_tree(tree, n); }
         knightRoot = NULL;
     }
     persistReady = true; loaded = true;
@@ -1251,13 +1324,14 @@ bool uo_load_room(const char *room) {
     heroSynced = false;      // the stand-in takes the Knight's new position at the end of this room's first update
     curBank = 0;
     snprintf(roomName, sizeof roomName, "%s", room);
+    hfx_room(room);
     { extern void game_room_stand_ins(void); game_room_stand_ins(); }     // (before the scene's scripts start)
     if (!load_bank(0, room)) { loaded = persistReady; return false; }
     uo_spriteset = banks[0].set.loaded ? &banks[0].set : NULL;
     loaded = true;
     UObj **tree; int n;
     if (instantiate(0, true, 0, 0, 0, &tree, &n)) {
-        keep_tree(tree);
+        keep_tree(tree, n);
         for (int i = 0; i < n; i++) for (int k = 0; k < tree[i]->nfsm; k++) if (!strcmp(tree[i]->fsm[k]->name, "shop_control")) shop_setup(tree[i]);
         start_tree(tree, n);
         hk_log("  %s: %d objects started", room, n);
@@ -1266,7 +1340,7 @@ bool uo_load_room(const char *room) {
     if (additive_scene(room, add, sizeof add)) {
         curBank = 2;
         if (load_bank(2, add)) { extern void particles_load_scene(const char *); particles_load_scene(add); }
-        if (banks[2].root && instantiate(2 * TMPL_BANK, true, 0, 0, 0, &tree, &n)) { keep_tree(tree); start_tree(tree, n); hk_log("  %s loaded (%d objects)", add, n); }
+        if (banks[2].root && instantiate(2 * TMPL_BANK, true, 0, 0, 0, &tree, &n)) { keep_tree(tree, n); start_tree(tree, n); hk_log("  %s loaded (%d objects)", add, n); }
         else hk_log("  %s FAILED to load", add);
         curBank = 0;
     }
@@ -1385,6 +1459,11 @@ void uo_terrain_narrow(bool on, float x0, float y0, float x1, float y1) {
         if (!TBOX_SKIP(i) && x0 < tbox[i][2] && x1 > tbox[i][0] && y0 < tbox[i][3] && y1 > tbox[i][1]) tcand[ntcand++] = (short)i;
 }
 #define TBOX_EXACT_MISS(i) (tboxExact[i] && !uo_col_overlap_box(tboxOwner[i], tboxCol[i], x0, y0, x1, y1))
+bool uo_nonthunker_at(float x, float y) {      // (the nail's sparks: HeroController.CheckForTerrainThunk skips these)
+    for (int i = 0; i < ntbox; i++) if (x >= tbox[i][0] && x <= tbox[i][2] && y >= tbox[i][1] && y <= tbox[i][3] && !tboxOwner[i]->destroyed) {
+        JVal *f = uo_comp_fields(tboxOwner[i], "NonThunker"); if (f && jbool(jget(f, "active"), true)) return true; }
+    return false;
+}
 bool uo_terrain_hit(float x0, float y0, float x1, float y1) {
     if (ntcand >= 0) {
         for (int k = 0; k < ntcand; k++) { int i = tcand[k];
@@ -1764,7 +1843,10 @@ void uo_update(float dt) {
         for (int i = 0; i < nobjs; i++) if (objs[i].used && !objs[i].destroyed) { used++; if (uo_active(&objs[i])) { act++; nf += objs[i].nfsm; } }
         extern size_t host_heap_used(void);
         fprintf(stderr, "[stats f%d] room=%s nobjs=%d used=%d active=%d fsms=%d heapKB=%zu\n", uo_frame, uo_room_name(), nobjs, used, act, nf, host_heap_used() / 1024);
-        (void)namec;
+        for (int i = 0; i < nobjs; i++) { namec[i] = 0; if (!objs[i].used || objs[i].destroyed) continue;      // the names that repeat the most
+            int j = 0; while (j < i && !(namec[j] && !strcmp(objs[j].name, objs[i].name))) j++; namec[j]++; }
+        for (int k = 0; k < 6; k++) { int b = 0; for (int i = 1; i < nobjs; i++) if (namec[i] > namec[b]) b = i; fprintf(stderr, "%s%s x%d", k ? ", " : "    ", objs[b].name, namec[b]); namec[b] = 0; }
+        fputc('\n', stderr);
     }
     { const char *dm = getenv("HK_OBJDUMP");       // "frame": list every active visible object at that frame
       if (dm && (atoi(dm) > 0 ? uo_frame == atoi(dm) : uo_frame % -atoi(dm) == 0)) for (int i = 0; i < nobjs; i++) { UObj *o = &objs[i];
@@ -1788,7 +1870,7 @@ void uo_update(float dt) {
         if (!o->used || o->destroyed || !uo_active(o)) continue;
         o->life += dt;
         if (o->destroyT > 0) { o->destroyT -= dt; if (o->destroyT <= 0) { uo_destroy(o); continue; } }
-        if (o->flash > 0) o->flash -= dt;
+        if (o->flash > 0) uo_flash_update(o, dt);
         curBank = o->bank;
         for (int k = 0; k < o->ncomp; k++) if (o->comp[k].en) comp_update(o, &o->comp[k], dt);
         for (int k = 0; k < o->nfsm; k++) if (o->fsm[k]->enabled) fsm_update(o->fsm[k], dt);
@@ -1936,6 +2018,7 @@ static bool is_shiny(UObj *o) {
 static void draw_obj_(UObj *o, float x, float y, float k) {      // k: screen scale (1 world, HUD ppu / 16 for HUD)
     float scx = o->wsx * k, scy = o->wsy * k;
     if (SHINY_SCALE != 1.0f && !o->hud && is_shiny(o)) { scx *= SHINY_SCALE; scy *= SHINY_SCALE; }
+    float flashC[3], flashA = uo_flash_now(o, flashC);
     if (o->an.has) {
         const Anim *a = clipp(o); int fr = o->an.frame;
         if (o->an.still && o->an.stillClip >= 0) { a = &SETOF(o)->anims[o->an.stillClip]; fr = o->an.stillFrame; }
@@ -1957,7 +2040,8 @@ static void draw_obj_(UObj *o, float x, float y, float k) {      // k: screen sc
         if (lightPass) { float la[(LIGHT_MAXN + 1) * (LIGHT_MAXN + 1)]; int n = light_grid(ss, gf, x, y, scx, scy, k, o, la);
                          for (int i = 0; i < (n + 1) * (n + 1); i++) la[i] *= al;
                          spr_draw_solid_grid(ss, gf, x, y, scx, scy, o->wrz, lightRGB[0], lightRGB[1], lightRGB[2], n, la); }
-        else spr_draw_col(ss, gf, x, y, scx, scy, o->wrz, r, g, b, al, o->flash > 0 ? 0.75f : 0);
+        else if (flashA > 0.01f) spr_draw_flash(ss, gf, x, y, scx, scy, o->wrz, al, flashC, flashA);
+        else spr_draw_col(ss, gf, x, y, scx, scy, o->wrz, r, g, b, al, 0);
         if (o->geoDraw && !lightPass) { extern void comps_geo_bug_draw(UObj *, float, float, float); comps_geo_bug_draw(o, x, y, PPU * k); }
     } else if (o->sr.has && o->sr.en && o->sr.frame >= 0 && !o->sr.cutout) {
         const SpriteSet *ss = o->sr.set == 1 ? game_icons() : SETOF(o);
@@ -1969,7 +2053,8 @@ static void draw_obj_(UObj *o, float x, float y, float k) {      // k: screen sc
         if (a > 0.01f && lightPass) { float la[(LIGHT_MAXN + 1) * (LIGHT_MAXN + 1)], fsx = o->sr.fx ? -scx : scx, fsy = o->sr.fy ? -scy : scy;
             int n = light_grid(ss, o->sr.frame, x, y, fsx, fsy, k, o, la); for (int i = 0; i < (n + 1) * (n + 1); i++) la[i] *= a;
             spr_draw_solid_grid(ss, o->sr.frame, x, y, fsx, fsy, o->wrz, lightRGB[0], lightRGB[1], lightRGB[2], n, la); }
-        else if (a > 0.01f) spr_draw_col(ss, o->sr.frame, x, y, o->sr.fx ? -scx : scx, o->sr.fy ? -scy : scy, o->wrz, r, g, b, a, o->flash > 0 ? 0.75f : 0);
+        else if (a > 0.01f && flashA > 0.01f) spr_draw_flash(ss, o->sr.frame, x, y, o->sr.fx ? -scx : scx, o->sr.fy ? -scy : scy, o->wrz, a, flashC, flashA);
+        else if (a > 0.01f) spr_draw_col(ss, o->sr.frame, x, y, o->sr.fx ? -scx : scx, o->sr.fy ? -scy : scy, o->wrz, r, g, b, a, 0);
     }
     if (o->tmp.has && o->tmp.en && o->tmp.text && !lightPass) draw_tmp(o, x, y, 16 * k);
 }
